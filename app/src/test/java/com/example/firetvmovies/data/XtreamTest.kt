@@ -1,0 +1,112 @@
+package com.example.firetvmovies.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class XtreamTest {
+    private val creds = Credentials("example.test:8080", "us er", "p@ss/word")
+
+    @Test
+    fun normalizesServerAddresses() {
+        assertEquals("http://example.test:8080", XtreamUrls.normalizeServer(" example.test:8080/ "))
+        assertEquals("https://example.test", XtreamUrls.normalizeServer("https://example.test/"))
+        assertEquals(
+            "http://example.test:8080",
+            XtreamUrls.normalizeServer("http://example.test:8080/player_api.php?username=a&password=b"),
+        )
+    }
+
+    @Test
+    fun buildsApiUrlWithEncodedCredentials() {
+        val url = XtreamUrls.api(creds, "get_vod_streams", mapOf("category_id" to "12"))
+        assertEquals("/player_api.php", url.encodedPath)
+        assertEquals("us er", url.queryParameter("username"))
+        assertEquals("p@ss/word", url.queryParameter("password"))
+        assertEquals("get_vod_streams", url.queryParameter("action"))
+        assertEquals("12", url.queryParameter("category_id"))
+    }
+
+    @Test
+    fun buildsStreamUrl() {
+        assertEquals(
+            "http://example.test:8080/movie/us%20er/p@ss%2Fword/42.mkv",
+            XtreamUrls.movieStream(creds, 42, "mkv"),
+        )
+        assertEquals(
+            "http://example.test:8080/movie/us%20er/p@ss%2Fword/42.mp4",
+            XtreamUrls.movieStream(creds, 42, ""),
+        )
+    }
+
+    @Test
+    fun rejectsBadServerAddress() {
+        assertThrows(XtreamException::class.java) { XtreamUrls.api(Credentials("http://", "a", "b")) }
+    }
+
+    @Test
+    fun authAcceptsActiveAccount() {
+        assertEquals("Active", XtreamParser.parseAuth("""{"user_info":{"auth":1,"status":"Active"},"server_info":{}}"""))
+    }
+
+    @Test
+    fun authRejectsWrongPasswordExpiredAndGarbage() {
+        assertThrows(XtreamException::class.java) { XtreamParser.parseAuth("""{"user_info":{"auth":0}}""") }
+        assertThrows(XtreamException::class.java) {
+            XtreamParser.parseAuth("""{"user_info":{"auth":1,"status":"Expired"}}""")
+        }
+        assertThrows(XtreamException::class.java) { XtreamParser.parseAuth("<html>nope</html>") }
+        assertThrows(XtreamException::class.java) { XtreamParser.parseAuth("[]") }
+    }
+
+    @Test
+    fun parsesCategories() {
+        val list = XtreamParser.parseCategories(
+            """[{"category_id":"5","category_name":"Action","parent_id":0},{"category_id":7,"category_name":null},{"x":1}]""",
+        )
+        assertEquals(listOf(Category("5", "Action"), Category("7", "Category 7")), list)
+    }
+
+    @Test
+    fun parsesMoviesWithMixedTypes() {
+        val list = XtreamParser.parseMovies(
+            """[
+              {"num":1,"name":"First","stream_id":101,"stream_icon":"http://img/1.jpg","rating":"7.5","container_extension":"mkv","category_id":"5"},
+              {"name":"Second","stream_id":"102","stream_icon":"","rating":0,"container_extension":null,"category_id":5},
+              {"name":"No id"}
+            ]""",
+        )
+        assertEquals(2, list.size)
+        assertEquals(Movie(101, "First", "http://img/1.jpg", "7.5", "mkv", "5"), list[0])
+        assertEquals(Movie(102, "Second", null, null, "mp4", "5"), list[1])
+    }
+
+    @Test
+    fun emptyOrObjectRepliesGiveEmptyLists() {
+        assertEquals(emptyList<Movie>(), XtreamParser.parseMovies("{}"))
+        assertEquals(emptyList<Category>(), XtreamParser.parseCategories("[]"))
+    }
+
+    @Test
+    fun parsesDetailsWithBackdropArray() {
+        val d = XtreamParser.parseDetails(
+            """{"info":{"plot":"A story.","genre":"Drama","cast":"A, B","director":"C","releasedate":"2020-01-01",
+                "duration":"01:45:00","rating":8,"backdrop_path":["","http://img/b.jpg"]},
+               "movie_data":{"stream_id":101,"container_extension":"mp4"}}""",
+        )
+        assertEquals("A story.", d.plot)
+        assertEquals("8", d.rating)
+        assertEquals("http://img/b.jpg", d.backdrop)
+        assertEquals("mp4", d.extension)
+    }
+
+    @Test
+    fun detailsToleratesEmptyInfo() {
+        // Some servers send "info": [] when they have no metadata.
+        val d = XtreamParser.parseDetails("""{"info":[],"movie_data":{"container_extension":"avi"}}""")
+        assertNull(d.plot)
+        assertNull(d.backdrop)
+        assertEquals("avi", d.extension)
+    }
+}
