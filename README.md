@@ -1,8 +1,20 @@
 # My Movies — a Fire TV client for Xtream Codes accounts
 
-Signs in to an Xtream Codes account, lists movie categories and posters, shows
-movie details, and plays movies. Built for Fire OS 6 and newer (Android-based
-Fire TV devices), driven entirely by the remote.
+A movie browser for Xtream Codes accounts, built for Fire OS 6 and newer
+(Android-based Fire TV devices) and driven entirely by the remote.
+
+- Home screen with Continue Watching, Favourites and Recently Added rows
+- Search across the whole catalogue
+- Favourites, watched marks and resume
+- Several accounts ("playlists") with a switcher
+- Categories you can hide, rename, merge, pin and sort
+
+## Settings live in this repository
+
+The app reads [`config/app.json`](config/app.json) from the `main` branch at
+every launch, so changing categories, rows, colours or playlists is a commit
+here, not a reinstall. See [docs/CONFIG.md](docs/CONFIG.md) for every setting.
+Passwords are never in the file; they are typed once on the device.
 
 ## Build
 
@@ -36,6 +48,7 @@ The app appears under Your Apps & Channels as "My Movies".
 ./gradlew testDebugUnitTest
 ```
 
-`XtreamTest` covers URL building and JSON parsing. `AppFlowTest` runs the real
-screens against a fake server, driving them with remote key presses, and saves
-screenshots to `app/build/screens/`. Video playback is not covered by tests.
+`XtreamTest` and `ConfigTest` cover URL building, parsing, category rules and
+title clean-up. `AppFlowTest` runs the real screens against a fake server,
+driving them with remote key presses, and saves screenshots to
+`app/build/screens/`. Video playback is not covered by tests.

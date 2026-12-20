@@ -1,0 +1,132 @@
+package com.example.firetvmovies.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConfigTest {
+    private val raw = listOf(
+        Category("1", "EN - Action"), Category("2", "EN - Comedy"), Category("3", "Adult XXX"),
+        Category("4", "Kids Cartoons"), Category("5", "Kids Movies"), Category("6", "Drama"),
+        Category("7", "4K Action"),
+    )
+
+    @Test
+    fun emptyObjectGivesDefaults() {
+        assertEquals(AppConfig(), ConfigParser.parse("{}"))
+    }
+
+    @Test
+    fun bundledDefaultConfigParsesToDefaults() {
+        val text = java.io.File("../config/app.json").readText()
+        assertEquals(AppConfig(accentColor = "#F5B841"), ConfigParser.parse(text))
+    }
+
+    @Test
+    fun parsesEveryField() {
+        val c = ConfigParser.parse(
+            """{
+              "appTitle": "Flix", "accentColor": "#FF0000", "posterColumns": 7, "catalogRefreshHours": 3,
+              "playlists": [
+                {"name": "Main Box", "server": "http://a.test:80", "username": "u1"},
+                {"id": "b", "name": "Backup", "server": "b.test", "username": "u2", "password": "ignored"},
+                {"name": "broken, no server"}
+              ],
+              "home": {"rows": ["recent", "category:Kids"], "rowLimit": 12},
+              "categories": {
+                "hide": ["Adult*"], "rename": {"Drama": "Serious"},
+                "merge": [{"name": "Kids", "from": ["Kids*"]}], "pin": ["Kids"], "sort": "az"
+              },
+              "titleCleanup": ["\\[4K\\]"]
+            }""",
+        )
+        assertEquals("Flix", c.appTitle)
+        assertEquals("#FF0000", c.accentColor)
+        assertEquals(7, c.posterColumns)
+        assertEquals(3, c.catalogRefreshHours)
+        assertEquals(
+            listOf(PlaylistConfig("main-box", "Main Box", "http://a.test:80", "u1"), PlaylistConfig("b", "Backup", "b.test", "u2")),
+            c.playlists,
+        )
+        assertEquals(listOf("recent", "category:Kids"), c.homeRows)
+        assertEquals(12, c.rowLimit)
+        assertEquals(listOf("Adult*"), c.hide)
+        assertEquals(mapOf("Drama" to "Serious"), c.rename)
+        assertEquals(listOf(MergeRule("Kids", listOf("Kids*"))), c.merge)
+        assertEquals(listOf("Kids"), c.pin)
+        assertEquals("az", c.sort)
+        assertEquals(listOf("\\[4K\\]"), c.titleCleanup)
+    }
+
+    @Test
+    fun outOfRangeNumbersAreClamped() {
+        val c = ConfigParser.parse("""{"posterColumns": 40, "home": {"rowLimit": 1}, "catalogRefreshHours": 0}""")
+        assertEquals(9, c.posterColumns)
+        assertEquals(5, c.rowLimit)
+        assertEquals(1, c.catalogRefreshHours)
+    }
+
+    @Test
+    fun brokenJsonIsReported() {
+        assertThrows(ConfigException::class.java) { ConfigParser.parse("""{"appTitle": "x",,}""") }
+        assertThrows(ConfigException::class.java) { ConfigParser.parse("[]") }
+    }
+
+    @Test
+    fun noRulesKeepsProviderOrder() {
+        assertEquals(raw.map { it.name }, CategoryRules.apply(raw, AppConfig()).map { it.name })
+    }
+
+    @Test
+    fun hideRenameMergePinAndSort() {
+        val config = AppConfig(
+            hide = listOf("adult*"),
+            rename = mapOf("EN - *" to "ignored-by-order", "Drama" to "Serious"),
+            merge = listOf(MergeRule("Kids", listOf("Kids*")), MergeRule("Action", listOf("*Action"))),
+            pin = listOf("Serious", "Kids"),
+            sort = "az",
+        )
+        val out = CategoryRules.apply(raw, config)
+        assertEquals(listOf("Serious", "Kids", "Action", "ignored-by-order"), out.map { it.name })
+        assertEquals(setOf("4", "5"), out.first { it.name == "Kids" }.ids)
+        assertEquals(setOf("1", "7"), out.first { it.name == "Action" }.ids)
+        assertEquals(setOf("6"), out.first { it.name == "Serious" }.ids)
+        assertTrue(out.none { "3" in it.ids })
+    }
+
+    @Test
+    fun categoriesRenamedToTheSameNameAreCombined() {
+        val out = CategoryRules.apply(raw, AppConfig(rename = mapOf("EN - Action" to "Action", "4K Action" to "action")))
+        assertEquals(setOf("1", "7"), out.first { it.name == "Action" }.ids)
+        assertEquals(1, out.count { it.name.equals("action", true) })
+    }
+
+    @Test
+    fun patternsTreatSpecialCharactersLiterally() {
+        val m = NameMatcher(listOf("Sci-Fi (HD)", "*[4K]*"))
+        assertTrue(m.matches("sci-fi (hd)"))
+        assertTrue(m.matches("Movies [4K] new"))
+        assertTrue(!m.matches("Sci-Fi HD"))
+    }
+
+    @Test
+    fun cleansTitles() {
+        val cleaner = TitleCleaner(listOf("\\[4K\\]", "^EN\\s*-\\s*", "(unclosed"))
+        assertEquals("Heat", cleaner.clean("EN - Heat [4K]"))
+        assertEquals("Heat 2", cleaner.clean("Heat   [4k]  2"))
+        assertEquals("[4K]", cleaner.clean("[4K]")) // never leaves a blank title
+        assertEquals("Same", TitleCleaner(emptyList()).clean("Same"))
+    }
+
+    @Test
+    fun moviesSurviveASaveAndLoadRoundTrip() {
+        val movies = listOf(
+            Movie(1, "A \"quoted\" title", "http://img/1.jpg", "7.5", "mkv", "5", 1700000000),
+            Movie(2, "Bare", null, null, "mp4", null, 0),
+        )
+        val out = java.io.StringWriter()
+        XtreamParser.writeMovies(movies, out)
+        assertEquals(movies, XtreamParser.parseMovies(out.toString()))
+    }
+}

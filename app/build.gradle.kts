@@ -12,8 +12,13 @@ android {
         applicationId = "com.example.firetvmovies"
         minSdk = 25 // Fire OS 6 and newer
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
+        // The app reads its settings from this file at every launch.
+        buildConfigField(
+            "String", "CONFIG_URL",
+            "\"https://raw.githubusercontent.com/chapmandaniel/firestick-iptv/main/config/app.json\"",
+        )
     }
     buildTypes {
         release { isMinifyEnabled = false }
@@ -23,7 +28,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    // A copy of config/app.json ships inside the app as the offline fallback.
+    sourceSets["main"].assets.srcDir("../config")
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -49,6 +56,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")

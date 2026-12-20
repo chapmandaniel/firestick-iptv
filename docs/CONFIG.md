@@ -1,0 +1,102 @@
+# Config file
+
+The app reads `config/app.json` from the `main` branch of this repository every
+time it starts:
+
+    https://raw.githubusercontent.com/chapmandaniel/firestick-iptv/main/config/app.json
+
+Edit the file on GitHub, commit, and restart the app (or use Settings → Reload
+config now). GitHub can take up to about five minutes to serve a new version.
+No reinstall is needed.
+
+If the file can't be downloaded, the app uses the last copy it downloaded, and
+failing that the copy that was built into the APK. If the file has a mistake in
+it, the app keeps its current settings and shows the error under Settings.
+
+**This repository is public. Never put a password in this file.** Passwords are
+typed once on the Firestick and stay there.
+
+Every setting is optional. Anything you leave out keeps its default.
+
+## Appearance
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `appTitle` | `"My Movies"` | Name shown at the top of the menu |
+| `accentColor` | `"#F5B841"` | Highlight colour, as `#RRGGBB` |
+| `posterColumns` | `6` | Posters per row in grids (3 to 9) |
+| `catalogRefreshHours` | `12` | How often the movie list is re-downloaded |
+
+## Playlists
+
+Each playlist is an Xtream Codes account. The app asks for the password the
+first time you open one.
+
+```json
+"playlists": [
+  { "name": "Main", "server": "http://example.com:8080", "username": "myuser" },
+  { "name": "Backup", "server": "http://other.example:80", "username": "myuser2" }
+]
+```
+
+`id` is optional and defaults to the name in lower case. Favourites and watch
+history are stored per `id`, so keep it stable if you rename a playlist.
+
+The server address and username are visible to anyone who finds this
+repository. If you'd rather not publish them, leave `playlists` empty and sign
+in on the device instead (Playlists → Add an account on this device).
+
+## Home screen
+
+```json
+"home": {
+  "rows": ["continue", "favorites", "recent", "category:Kids"],
+  "rowLimit": 30
+}
+```
+
+| Row | Shows |
+|---|---|
+| `continue` | Movies you started and haven't finished |
+| `favorites` | Your favourites, newest first |
+| `recent` | The newest additions to the catalogue |
+| `category:NAME` | The first movies of a category, using its name as shown in the app |
+
+Rows appear in the order listed. A row with nothing in it is left out.
+`rowLimit` is the most posters per row (5 to 100).
+
+## Categories
+
+```json
+"categories": {
+  "hide":   ["Adult*", "*XXX*"],
+  "rename": { "EN - Action": "Action", "VOD | Comedy": "Comedy" },
+  "merge":  [ { "name": "Kids", "from": ["Kids*", "*Cartoon*"] } ],
+  "pin":    ["Kids", "Action"],
+  "sort":   "provider"
+}
+```
+
+| Setting | Meaning |
+|---|---|
+| `hide` | Categories to remove. Their movies also disappear from search, Recently Added and everywhere else. |
+| `rename` | Provider name → the name you want. |
+| `merge` | Combine several provider categories into one. |
+| `pin` | Categories to list first, in this order. Uses the names as shown in the app (after renaming and merging). |
+| `sort` | Order of the rest: `"provider"` (as the provider lists them) or `"az"`. |
+
+Names ignore upper and lower case. `*` stands for any text, so `"Adult*"`
+matches every category starting with "Adult" and `"*4K*"` matches any category
+containing "4K". Rules are applied in this order: merge, hide, rename, then
+pin and sort. Categories that end up with the same name are combined.
+
+## Title clean-up
+
+```json
+"titleCleanup": ["\\[4K\\]", "^EN\\s*-\\s*", "\\(\\d{4}\\)$"]
+```
+
+Each entry is a regular expression; whatever it matches is removed from movie
+titles. Case is ignored. Backslashes must be doubled because this is JSON. The
+three examples remove `[4K]`, a leading `EN - `, and a trailing year like
+`(2021)`. A pattern with a mistake in it is skipped.

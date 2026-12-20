@@ -15,41 +15,50 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
-import com.example.firetvmovies.ui.BrowseScreen
 import com.example.firetvmovies.ui.DetailsScreen
 import com.example.firetvmovies.ui.LoginScreen
+import com.example.firetvmovies.ui.MainScreen
+import com.example.firetvmovies.ui.PasswordScreen
 import com.example.firetvmovies.ui.PlayerScreen
 
 val Background = Color(0xFF0E1016)
-val Accent = Color(0xFFF5B841)
+val DefaultAccent = Color(0xFFF5B841)
+
+/** Reads "#RRGGBB" from the config; falls back to the default if it is missing or wrong. */
+fun accentFrom(hex: String?): Color =
+    hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: DefaultAccent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val vm: AppViewModel = viewModel()
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Accent,
+                    primary = accentFrom(vm.config.accentColor),
                     onPrimary = Color.Black,
                     background = Background,
                     surface = Background,
                 ),
             ) {
-                val vm: AppViewModel = viewModel()
                 val screen = vm.screen
                 val stateHolder = rememberSaveableStateHolder()
 
-                BackHandler(enabled = screen is Screen.Details || screen is Screen.Player) { vm.back() }
+                BackHandler(
+                    enabled = screen !is Screen.Main && !(screen is Screen.Login && vm.playlists.isEmpty()) ||
+                        (screen is Screen.Main && vm.section != Section.Home && vm.active != null),
+                ) { vm.back() }
 
                 // Text defaults to black outside a TV Surface, so set white for the whole app.
                 CompositionLocalProvider(LocalContentColor provides Color.White) {
                     Box(Modifier.fillMaxSize().background(Background)) {
                         when (screen) {
                             Screen.Login -> LoginScreen(vm)
-                            // Keeps the grid's scroll position while a movie is open.
-                            Screen.Browse -> stateHolder.SaveableStateProvider("browse") { BrowseScreen(vm) }
+                            is Screen.Password -> PasswordScreen(vm, screen.playlist)
+                            // Keeps scroll positions while a movie is open.
+                            Screen.Main -> stateHolder.SaveableStateProvider("main") { MainScreen(vm) }
                             is Screen.Details -> DetailsScreen(vm, screen.movie)
-                            is Screen.Player -> PlayerScreen(vm, screen.movie, screen.url)
+                            is Screen.Player -> PlayerScreen(vm, screen.movie, screen.url, screen.startAt)
                         }
                     }
                 }

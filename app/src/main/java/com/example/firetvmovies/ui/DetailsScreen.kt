@@ -53,7 +53,7 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Background)))
 
         Column(
-            Modifier.fillMaxHeight().fillMaxWidth(0.6f).padding(start = 56.dp, bottom = 48.dp, top = 48.dp),
+            Modifier.fillMaxHeight().fillMaxWidth(0.7f).padding(start = 56.dp, bottom = 48.dp, top = 48.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
             Text(movie.name, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -80,11 +80,21 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
             details?.director?.let { Credit("Director", it) }
             Spacer(Modifier.height(24.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val isFavorite = movie.streamId in vm.favorites
+            val isWatched = movie.streamId in vm.watched
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { vm.play(movie) }, modifier = Modifier.focusRequester(play)) {
                     Text(if (resumeAt > 0) "Resume from ${formatTime(resumeAt)}" else "Play")
                 }
-                OutlinedButton(onClick = { vm.back() }) { Text("Back") }
+                if (resumeAt > 0) {
+                    OutlinedButton(onClick = { vm.play(movie, fromStart = true) }) { Text("Start over") }
+                }
+                OutlinedButton(onClick = { vm.toggleFavorite(movie) }) {
+                    Text(if (isFavorite) "♥ In favourites" else "♡ Favourite")
+                }
+                OutlinedButton(onClick = { vm.toggleWatched(movie) }) {
+                    Text(if (isWatched) "✓ Watched" else "Mark watched")
+                }
             }
         }
     }

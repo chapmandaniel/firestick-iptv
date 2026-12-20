@@ -1,5 +1,7 @@
 package com.example.firetvmovies.data
 
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -26,6 +28,7 @@ data class Movie(
     val rating: String?,
     val extension: String,
     val categoryId: String?,
+    val added: Long = 0,
 )
 
 data class MovieDetails(
@@ -129,19 +132,75 @@ object XtreamParser {
         }
     }
 
-    fun parseMovies(body: String): List<Movie> {
-        val arr = parse(body) as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            val id = o.str("stream_id")?.toIntOrNull() ?: return@mapNotNull null
-            Movie(
-                streamId = id,
-                name = o.str("name") ?: "Untitled",
-                poster = o.str("stream_icon"),
-                rating = o.str("rating")?.takeIf { it != "0" },
-                extension = o.str("container_extension") ?: "mp4",
-                categoryId = o.str("category_id"),
-            )
+    fun parseMovies(body: String): List<Movie> = parseMovies(java.io.StringReader(body))
+
+    /**
+     * Reads the movie list as a stream, one entry at a time, because a full
+     * catalogue can be tens of megabytes and must not be held in memory twice.
+     */
+    fun parseMovies(source: java.io.Reader): List<Movie> {
+        val out = ArrayList<Movie>()
+        try {
+            JsonReader(source).use { r ->
+                r.isLenient = true
+                if (r.peek() != JsonToken.BEGIN_ARRAY) return out
+                r.beginArray()
+                while (r.hasNext()) {
+                    if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+                    var id: Int? = null
+                    var name: String? = null
+                    var poster: String? = null
+                    var rating: String? = null
+                    var ext: String? = null
+                    var category: String? = null
+                    var added = 0L
+                    r.beginObject()
+                    while (r.hasNext()) {
+                        when (r.nextName()) {
+                            "stream_id" -> id = r.text()?.toIntOrNull()
+                            "name" -> name = r.text()
+                            "stream_icon" -> poster = r.text()
+                            "rating" -> rating = r.text()?.takeIf { it != "0" }
+                            "container_extension" -> ext = r.text()
+                            "category_id" -> category = r.text()
+                            "added" -> added = r.text()?.toLongOrNull() ?: 0L
+                            else -> r.skipValue()
+                        }
+                    }
+                    r.endObject()
+                    if (id != null) out += Movie(id, name ?: "Untitled", poster, rating, ext ?: "mp4", category, added)
+                }
+            }
+        } catch (e: XtreamException) {
+            throw e
+        } catch (e: Exception) {
+            throw XtreamException("The server sent something that isn't valid data")
+        }
+        return out
+    }
+
+    private fun JsonReader.text(): String? = when (peek()) {
+        JsonToken.NULL -> { nextNull(); null }
+        JsonToken.STRING, JsonToken.NUMBER -> nextString().trim().takeIf { it.isNotEmpty() }
+        JsonToken.BOOLEAN -> nextBoolean().toString()
+        else -> { skipValue(); null }
+    }
+
+    fun writeMovies(movies: List<Movie>, target: java.io.Writer) {
+        com.google.gson.stream.JsonWriter(target).use { w ->
+            w.beginArray()
+            for (m in movies) {
+                w.beginObject()
+                w.name("stream_id").value(m.streamId)
+                w.name("name").value(m.name)
+                if (m.poster != null) w.name("stream_icon").value(m.poster)
+                if (m.rating != null) w.name("rating").value(m.rating)
+                w.name("container_extension").value(m.extension)
+                if (m.categoryId != null) w.name("category_id").value(m.categoryId)
+                w.name("added").value(m.added)
+                w.endObject()
+            }
+            w.endArray()
         }
     }
 
@@ -170,7 +229,7 @@ class XtreamClient(
         .build(),
 ) {
     private suspend fun get(url: HttpUrl): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("User-Agent", "FireTvMovies/0.1").build()
+        val request = Request.Builder().url(url).header("User-Agent", "FireTvMovies/0.2").build()
         try {
             http.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) throw XtreamException("The server replied with error ${resp.code}")
@@ -188,8 +247,28 @@ class XtreamClient(
     suspend fun categories(c: Credentials): List<Category> =
         XtreamParser.parseCategories(get(XtreamUrls.api(c, "get_vod_categories")))
 
-    suspend fun movies(c: Credentials, categoryId: String): List<Movie> =
-        XtreamParser.parseMovies(get(XtreamUrls.api(c, "get_vod_streams", mapOf("category_id" to categoryId))))
+    /** Every movie on the account, in one request. */
+    suspend fun allMovies(c: Credentials): List<Movie> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(XtreamUrls.api(c, "get_vod_streams"))
+            .header("User-Agent", "FireTvMovies/0.2").build()
+        try {
+            http.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) throw XtreamException("The server replied with error ${resp.code}")
+                val body = resp.body ?: return@use emptyList()
+                XtreamParser.parseMovies(body.charStream())
+            }
+        } catch (e: XtreamException) {
+            throw e
+        } catch (e: IOException) {
+            throw XtreamException("Couldn't reach the server (${e.message ?: "network error"})")
+        }
+    }
+
+    /** Fetches any text file, used for the config file. */
+    suspend fun text(url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: throw XtreamException("Bad address: $url")
+        return get(parsed)
+    }
 
     suspend fun details(c: Credentials, streamId: Int): MovieDetails =
         XtreamParser.parseDetails(get(XtreamUrls.api(c, "get_vod_info", mapOf("vod_id" to streamId.toString()))))

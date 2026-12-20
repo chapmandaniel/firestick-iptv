@@ -28,13 +28,13 @@ import com.example.firetvmovies.AppViewModel
 import com.example.firetvmovies.data.Movie
 
 @Composable
-fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String) {
+fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String, startAt: Long) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
 
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url), vm.savedPosition(movie.streamId))
+            setMediaItem(MediaItem.fromUri(url), startAt)
             playWhenReady = true
             prepare()
         }

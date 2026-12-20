@@ -5,7 +5,16 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -16,6 +25,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.example.firetvmovies.data.ConfigStore
 import com.github.takahirom.roborazzi.captureRoboImage
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -72,22 +82,33 @@ class AppFlowTest {
                     return MockResponse().setHeader("Content-Type", "image/png")
                         .setBody(if (wide) image(960, 540, seed) else image(200, 300, seed))
                 }
+                if (url.encodedPath == "/config.json") {
+                    return MockResponse().setBody(
+                        """{
+                          "appTitle": "Test Flix", "accentColor": "#4FC3F7", "posterColumns": 5,
+                          "playlists": [{"name": "Second Box", "server": "$base", "username": "me2"}],
+                          "home": {"rows": ["continue", "favorites", "recent", "category:Laughs"]},
+                          "categories": {"hide": ["Adult*"], "rename": {"Comedy": "Laughs"}, "pin": ["Laughs"]},
+                          "titleCleanup": ["\\[4K\\]"]
+                        }""",
+                    )
+                }
                 if (url.encodedPath != "/player_api.php") return MockResponse().setResponseCode(404)
                 if (url.queryParameter("password") != "secret") {
                     return MockResponse().setBody("""{"user_info":{"auth":0}}""")
                 }
                 val body = when (url.queryParameter("action")) {
                     null -> """{"user_info":{"auth":1,"status":"Active"}}"""
-                    "get_vod_categories" ->
-                        """[{"category_id":"1","category_name":"Action"},{"category_id":"2","category_name":"Comedy"}]"""
-                    "get_vod_streams" -> {
-                        val cat = url.queryParameter("category_id")
-                        val prefix = if (cat == "1") "Action Film" else "Funny Film"
-                        (1..14).joinToString(",", "[", "]") { i ->
-                            val id = cat!!.toInt() * 100 + i
-                            """{"stream_id":$id,"name":"$prefix $i","stream_icon":"$base/img/$i.png","rating":"7.$i","container_extension":"mkv","category_id":"$cat"}"""
+                    "get_vod_categories" -> """[{"category_id":"1","category_name":"Action"},
+                        {"category_id":"2","category_name":"Comedy"},{"category_id":"3","category_name":"Adult Stuff"}]"""
+                    "get_vod_streams" -> (1..3).flatMap { cat ->
+                        val prefix = listOf("Action Film", "Funny Film", "Hidden Film")[cat - 1]
+                        (1..14).map { i ->
+                            val id = cat * 100 + i
+                            """{"stream_id":$id,"name":"$prefix $i [4K]","stream_icon":"$base/img/${cat * 3 + i}.png","rating":"7.$i",
+                               "container_extension":"mkv","category_id":"$cat","added":"${1700000000 + cat * 1000 + i}"}"""
                         }
-                    }
+                    }.joinToString(",", "[", "]")
                     "get_vod_info" -> """{"info":{"plot":"A test plot about a daring rescue.","genre":"Action","cast":"Ann Actor, Bob Player",
                         "director":"Dee Rector","releasedate":"2021-05-01","duration":"01:52:00","rating":"7.1",
                         "backdrop_path":["$base/img/backdrop/3.png"]},"movie_data":{"container_extension":"mkv"}}"""
@@ -97,6 +118,7 @@ class AppFlowTest {
             }
         }
         server.start()
+        ConfigStore.remoteUrl = "http://${server.hostName}:${server.port}/config.json"
         context.getSharedPreferences("account", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -129,42 +151,101 @@ class AppFlowTest {
             compose.onNodeWithText("Sign in").assertIsFocused()
             press(Key.DirectionCenter)
 
-            // Browse: first category loads and has focus.
-            waitFor("Action Film 1")
-            compose.onNodeWithText("14 movies").assertIsDisplayed()
-            compose.onNode(hasText("Action") and hasClickAction()).assertIsFocused()
-            Thread.sleep(500); compose.waitForIdle() // let posters load for the screenshot
-            compose.onRoot().captureRoboImage("build/screens/2-browse.png")
+            // Home: config applied (title, hidden/renamed/pinned categories, cleaned titles).
+            waitFor("Recently Added")
+            waitFor("Test Flix")
+            menu("Home").assertIsFocused()
+            compose.onAllNodesWithText("Adult Stuff").assertCountEquals(0)
+            compose.onAllNodesWithText("Comedy").assertCountEquals(0)
+            compose.onAllNodesWithText("Hidden Film 14").assertCountEquals(0)
+            val laughsTop = menu("Laughs").fetchSemanticsNode().boundsInRoot.top
+            val actionTop = menu("Action").fetchSemanticsNode().boundsInRoot.top
+            assertTrue("pinned category comes first", laughsTop < actionTop)
+            compose.onAllNodesWithText("Funny Film 14").onFirst().assertIsDisplayed() // "[4K]" stripped
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/2-home.png")
 
-            // Down to Comedy and select it with the remote's centre button.
-            press(Key.DirectionDown)
-            compose.onNode(hasText("Comedy") and hasClickAction()).assertIsFocused()
-            press(Key.DirectionCenter)
-            waitFor("Funny Film 1")
-
-            // Right into the grid, one more to the right, then open.
+            // Right into the first row, open the newest movie, make it a favourite.
             press(Key.DirectionRight)
-            press(Key.DirectionRight)
-            Thread.sleep(500); compose.waitForIdle()
-            compose.onRoot().captureRoboImage("build/screens/3-browse-focused-poster.png")
             press(Key.DirectionCenter)
-
             waitFor("A test plot about a daring rescue.")
             compose.onNodeWithText("Play").assertIsFocused()
-            Thread.sleep(500); compose.waitForIdle()
-            compose.onRoot().captureRoboImage("build/screens/4-details.png")
-            val opened = server.takeRequestMatching { it.requestUrl?.queryParameter("action") == "get_vod_info" }
-            assertTrue(opened.requestUrl!!.queryParameter("vod_id")!!.startsWith("2"))
+            press(Key.DirectionRight)
+            compose.onNodeWithText("♡ Favourite").assertIsFocused()
+            press(Key.DirectionCenter)
+            compose.onNodeWithText("♥ In favourites").assertIsFocused()
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/3-details.png")
 
-            // Back returns to the grid with the same poster focused.
+            // Back: same poster focused, and a Favourites row has appeared.
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
-            waitFor("Funny Film 1")
+            waitFor("Recently Added")
             compose.waitForIdle()
-            compose.onNode(hasText("Funny Film 2") and hasClickAction()).assertIsFocused()
-            compose.onRoot().captureRoboImage("build/screens/5-back-to-browse.png")
+            compose.onAllNodes(hasClickAction() and isFocused() and hasText("Funny Film 14")).assertCountEquals(1)
+            compose.onAllNodesWithText("Favourites").assertCountEquals(2) // menu entry + row title
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/4-home-with-favourite.png")
+
+            // Search with the remote: menu → Search → text box → results.
+            press(Key.DirectionLeft)
+            press(Key.DirectionDown)
+            menu("Search").assertIsFocused()
+            press(Key.DirectionCenter)
+            press(Key.DirectionRight)
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            compose.onNode(hasSetTextAction()).performTextInput("action 1")
+            // The search waits 250 ms for typing to pause; the test clock has to be moved past that.
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+            waitFor("Action Film 10")
+            compose.onAllNodesWithText("Funny Film 1").assertCountEquals(0)
+            press(Key.DirectionDown)
+            compose.onAllNodes(hasClickAction() and isFocused() and hasText("Action Film", substring = true)).assertCountEquals(1)
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/5-search.png")
+
+            // A renamed category shows its movies in a grid.
+            click("Laughs")
+            waitFor("14 movies")
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/6-category.png")
+
+            // The playlist from the config file is listed and still needs its password.
+            click("Playlists")
+            waitFor("Second Box")
+            compose.onNodeWithText("Needs password").assertIsDisplayed()
+            compose.onNodeWithText("In use").assertIsDisplayed()
+            compose.onRoot().captureRoboImage("build/screens/7-playlists.png")
+            click("Second Box")
+            waitFor("Password for Second Box")
+            compose.onNodeWithText("Password").performTextInput("secret")
+            press(Key.DirectionDown)
+            press(Key.DirectionCenter)
+            waitFor("Recently Added")
+            compose.onAllNodesWithText("Favourites").assertCountEquals(1) // favourites are per playlist
+
+            click("Settings")
+            waitFor("Config file")
+            compose.onNodeWithText("Loaded from GitHub at", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("28 movies in 2 categories", substring = true).assertIsDisplayed()
+            compose.onRoot().captureRoboImage("build/screens/8-settings.png")
         }
         val saved = context.getSharedPreferences("account", Context.MODE_PRIVATE)
         assertEquals("http://${server.hostName}:${server.port}", saved.getString("server", null))
+        assertEquals("secret", saved.getString("pw_second-box", null))
+    }
+
+    private fun menu(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isRoot()))
+
+    private fun click(label: String) {
+        compose.onAllNodes(hasText(label) and hasClickAction()).onFirst()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    /** Gives posters a moment to load before a screenshot. */
+    private fun pause() {
+        Thread.sleep(500)
+        compose.waitForIdle()
     }
 
     private fun MockWebServer.takeRequestMatching(match: (RecordedRequest) -> Boolean): RecordedRequest {

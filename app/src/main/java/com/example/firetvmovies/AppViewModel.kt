@@ -1,56 +1,122 @@
 package com.example.firetvmovies
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.firetvmovies.data.Accounts
+import com.example.firetvmovies.data.AppConfig
+import com.example.firetvmovies.data.CatalogCache
 import com.example.firetvmovies.data.Category
+import com.example.firetvmovies.data.CategoryRules
+import com.example.firetvmovies.data.ConfigException
+import com.example.firetvmovies.data.ConfigStore
 import com.example.firetvmovies.data.Credentials
+import com.example.firetvmovies.data.DisplayCategory
+import com.example.firetvmovies.data.Library
 import com.example.firetvmovies.data.Movie
 import com.example.firetvmovies.data.MovieDetails
+import com.example.firetvmovies.data.Playlist
+import com.example.firetvmovies.data.Progress
+import com.example.firetvmovies.data.TitleCleaner
 import com.example.firetvmovies.data.XtreamClient
 import com.example.firetvmovies.data.XtreamUrls
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 sealed interface Screen {
+    /** Typing in an account on the device. */
     data object Login : Screen
-    data object Browse : Screen
+    /** Entering the password for a playlist that comes from the config file. */
+    data class Password(val playlist: Playlist) : Screen
+    data object Main : Screen
     data class Details(val movie: Movie) : Screen
-    data class Player(val movie: Movie, val url: String) : Screen
+    data class Player(val movie: Movie, val url: String, val startAt: Long) : Screen
 }
 
+sealed interface Section {
+    data object Home : Section
+    data object Search : Section
+    data object Favorites : Section
+    data class CategoryView(val name: String) : Section
+    data object Playlists : Section
+    data object Settings : Section
+}
+
+data class HomeRow(val id: String, val title: String, val movies: List<Movie>)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("account", Context.MODE_PRIVATE)
-    private val positions = app.getSharedPreferences("positions", Context.MODE_PRIVATE)
+    private val accounts = Accounts(app)
+    private val configStore = ConfigStore(app)
     private val client = XtreamClient()
 
-    var credentials by mutableStateOf(loadCredentials())
+    // Config
+    var config by mutableStateOf(AppConfig())
         private set
-    var screen by mutableStateOf<Screen>(if (credentials == null) Screen.Login else Screen.Browse)
+    var configStatus by mutableStateOf("")
+        private set
+    var configError by mutableStateOf<String?>(null)
+        private set
+    var configBusy by mutableStateOf(false)
         private set
 
-    // Login
+    // Accounts
+    var playlists by mutableStateOf<List<Playlist>>(emptyList())
+        private set
+    var active by mutableStateOf<Playlist?>(null)
+        private set
+
+    // Navigation
+    var screen by mutableStateOf<Screen>(Screen.Main)
+        private set
+    var section by mutableStateOf<Section>(Section.Home)
+        private set
+    /** Which poster was opened last ("row:id"), so focus can return to it. */
+    var lastOpenedKey by mutableStateOf<String?>(null)
+        private set
+
+    // Sign-in forms
     var loginBusy by mutableStateOf(false)
         private set
     var loginError by mutableStateOf<String?>(null)
         private set
 
-    // Browse
-    var categories by mutableStateOf<List<Category>>(emptyList())
+    // Catalogue
+    var loading by mutableStateOf(false)
         private set
-    var selectedCategory by mutableStateOf<Category?>(null)
+    var refreshing by mutableStateOf(false)
+        private set
+    var loadError by mutableStateOf<String?>(null)
+        private set
+    var catalogUpdatedAt by mutableStateOf(0L)
         private set
     var movies by mutableStateOf<List<Movie>>(emptyList())
         private set
-    var browseBusy by mutableStateOf(false)
+    var categories by mutableStateOf<List<DisplayCategory>>(emptyList())
         private set
-    var browseError by mutableStateOf<String?>(null)
+    var homeRows by mutableStateOf<List<HomeRow>>(emptyList())
         private set
-    var lastOpenedMovieId by mutableStateOf<Int?>(null)
+
+    // Per-playlist personal data
+    var favorites by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    var watched by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    var progress by mutableStateOf<Map<Int, Progress>>(emptyMap())
+        private set
+
+    // Search
+    var query by mutableStateOf("")
+        private set
+    var searchResults by mutableStateOf<List<Movie>>(emptyList())
         private set
 
     // Details
@@ -59,21 +125,88 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var detailsBusy by mutableStateOf(false)
         private set
 
-    private val movieCache = HashMap<String, List<Movie>>()
-    private var moviesJob: Job? = null
+    private var rawCategories: List<Category> = emptyList()
+    private var rawMovies: List<Movie> = emptyList()
+    private var byId: Map<Int, Movie> = emptyMap()
+    private val categoryMovies = HashMap<String, List<Movie>>()
+    private var library: Library? = null
+    private var catalogJob: Job? = null
     private var detailsJob: Job? = null
+    private var searchJob: Job? = null
 
     init {
-        if (credentials != null) loadCategories()
+        val (local, source) = configStore.local()
+        config = local
+        configStatus = "Using the $source"
+        rebuildPlaylists()
+
+        val start = playlists.firstOrNull { it.id == accounts.activeId && hasPassword(it) }
+            ?: playlists.firstOrNull { hasPassword(it) }
+        when {
+            start != null -> activate(start)
+            playlists.isNotEmpty() -> section = Section.Playlists
+            else -> screen = Screen.Login
+        }
+        reloadConfig()
     }
 
-    private fun loadCredentials(): Credentials? {
-        val server = prefs.getString("server", null) ?: return null
-        val user = prefs.getString("username", null) ?: return null
-        val pass = prefs.getString("password", null) ?: return null
-        return Credentials(server, user, pass)
+    // ---------- Config ----------
+
+    fun reloadConfig() {
+        if (configBusy) return
+        configBusy = true
+        viewModelScope.launch {
+            try {
+                val text = client.text(ConfigStore.remoteUrl)
+                val fresh = configStore.accept(text)
+                configError = null
+                configStatus = "Loaded from GitHub at ${timeNow()}"
+                if (fresh != config) applyConfig(fresh)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ConfigException) {
+                configError = e.message
+            } catch (e: Exception) {
+                configError = "Couldn't download the config (${e.message}). $configStatus."
+            } finally {
+                configBusy = false
+            }
+        }
     }
 
+    private fun applyConfig(fresh: AppConfig) {
+        config = fresh
+        rebuildPlaylists()
+        val current = active
+        if (current != null && playlists.none { it.id == current.id }) {
+            // The active playlist was removed from the config.
+            val next = playlists.firstOrNull { hasPassword(it) }
+            if (next != null) activate(next) else deactivate()
+        } else {
+            // A config playlist may have changed its server or username.
+            active = playlists.firstOrNull { it.id == current?.id }
+            rebuildCatalogView()
+        }
+    }
+
+    private fun rebuildPlaylists() {
+        val fromConfig = config.playlists.map {
+            Playlist(it.id, it.name, XtreamUrls.normalizeServer(it.server), it.username, fromConfig = true)
+        }
+        playlists = listOfNotNull(accounts.devicePlaylist()) + fromConfig.filter { it.id != Accounts.DEVICE_ID }
+    }
+
+    // ---------- Accounts ----------
+
+    fun hasPassword(p: Playlist): Boolean = accounts.password(p.id) != null
+
+    private fun credentials(p: Playlist? = active): Credentials? {
+        val playlist = p ?: return null
+        val password = accounts.password(playlist.id) ?: return null
+        return Credentials(playlist.server, playlist.username, password)
+    }
+
+    /** Signs in with an account typed on the device. */
     fun login(server: String, username: String, password: String) {
         if (loginBusy) return
         if (server.isBlank() || username.isBlank() || password.isBlank()) {
@@ -81,19 +214,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val c = Credentials(XtreamUrls.normalizeServer(server), username.trim(), password.trim())
+        checkLogin(c) {
+            accounts.saveDevice(c)
+            CatalogCache(getApplication(), Accounts.DEVICE_ID).clear()
+            rebuildPlaylists()
+            playlists.firstOrNull { it.id == Accounts.DEVICE_ID }?.let { activate(it) }
+        }
+    }
+
+    /** Saves the password for a playlist from the config file, after checking it works. */
+    fun submitPassword(playlist: Playlist, password: String) {
+        if (loginBusy) return
+        if (password.isBlank()) {
+            loginError = "Enter the password"
+            return
+        }
+        val c = Credentials(playlist.server, playlist.username, password.trim())
+        checkLogin(c) {
+            accounts.savePassword(playlist.id, c.password)
+            activate(playlist)
+        }
+    }
+
+    private fun checkLogin(c: Credentials, onSuccess: () -> Unit) {
         loginBusy = true
         loginError = null
         viewModelScope.launch {
             try {
                 client.login(c)
-                prefs.edit()
-                    .putString("server", c.server)
-                    .putString("username", c.username)
-                    .putString("password", c.password)
-                    .apply()
-                credentials = c
-                screen = Screen.Browse
-                loadCategories()
+                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 loginError = e.message ?: "Sign-in failed"
             } finally {
@@ -102,67 +253,181 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun signOut() {
-        moviesJob?.cancel()
-        prefs.edit().clear().apply()
-        credentials = null
-        categories = emptyList()
-        movies = emptyList()
-        selectedCategory = null
-        movieCache.clear()
-        browseError = null
+    fun choosePlaylist(p: Playlist) {
+        loginError = null
+        if (hasPassword(p)) activate(p) else screen = Screen.Password(p)
+    }
+
+    fun addDeviceAccount() {
+        loginError = null
         screen = Screen.Login
     }
 
-    fun loadCategories() {
-        val c = credentials ?: return
-        browseBusy = true
-        browseError = null
-        viewModelScope.launch {
-            try {
-                categories = client.categories(c)
-                browseBusy = false
-                categories.firstOrNull()?.let { selectCategory(it) }
-            } catch (e: Exception) {
-                browseBusy = false
-                browseError = e.message ?: "Couldn't load categories"
-            }
+    /** Removes the saved password (and, for the device's own account, the account itself). */
+    fun forget(p: Playlist) {
+        if (p.id == Accounts.DEVICE_ID) accounts.removeDevice() else accounts.forgetPassword(p.id)
+        CatalogCache(getApplication(), p.id).clear()
+        rebuildPlaylists()
+        if (active?.id == p.id) {
+            val next = playlists.firstOrNull { hasPassword(it) }
+            if (next != null) activate(next) else deactivate()
         }
     }
 
-    fun selectCategory(category: Category) {
-        val c = credentials ?: return
-        if (selectedCategory == category && movies.isNotEmpty()) return
-        selectedCategory = category
-        lastOpenedMovieId = null
-        moviesJob?.cancel()
-        movieCache[category.id]?.let {
-            movies = it
-            browseBusy = false
-            browseError = null
-            return
+    private fun activate(p: Playlist) {
+        catalogJob?.cancel()
+        active = p
+        accounts.activeId = p.id
+        val lib = Library(getApplication(), p.id)
+        library = lib
+        favorites = lib.favorites()
+        watched = lib.watched()
+        progress = lib.progress()
+        clearCatalog()
+        query = ""
+        searchResults = emptyList()
+        lastOpenedKey = null
+        section = Section.Home
+        screen = Screen.Main
+        loadCatalog(force = false)
+    }
+
+    private fun deactivate() {
+        catalogJob?.cancel()
+        active = null
+        library = null
+        clearCatalog()
+        if (playlists.isEmpty()) screen = Screen.Login
+        else {
+            section = Section.Playlists
+            screen = Screen.Main
         }
-        movies = emptyList()
-        browseBusy = true
-        browseError = null
-        moviesJob = viewModelScope.launch {
+    }
+
+    // ---------- Catalogue ----------
+
+    private fun clearCatalog() {
+        rawCategories = emptyList()
+        rawMovies = emptyList()
+        catalogUpdatedAt = 0
+        loadError = null
+        loading = false
+        refreshing = false
+        rebuildCatalogView()
+    }
+
+    fun refreshCatalog() = loadCatalog(force = true)
+
+    private fun loadCatalog(force: Boolean) {
+        val playlist = active ?: return
+        val c = credentials(playlist) ?: return
+        catalogJob?.cancel()
+        catalogJob = viewModelScope.launch {
+            val cache = CatalogCache(getApplication(), playlist.id)
+            loadError = null
+            if (rawMovies.isEmpty()) {
+                loading = true
+                val cached = withContext(Dispatchers.IO) { cache.load() }
+                if (cached != null && cached.second.isNotEmpty()) {
+                    rawCategories = cached.first
+                    rawMovies = cached.second
+                    catalogUpdatedAt = cache.savedAt()
+                    rebuildCatalogView()
+                    loading = false
+                }
+            }
+            val ageHours = (System.currentTimeMillis() - catalogUpdatedAt) / 3_600_000.0
+            if (!force && rawMovies.isNotEmpty() && ageHours < config.catalogRefreshHours) return@launch
+
+            refreshing = true
             try {
-                val list = client.movies(c, category.id)
-                movieCache[category.id] = list
-                movies = list
-                browseBusy = false
-            } catch (e: kotlinx.coroutines.CancellationException) {
+                val freshCategories = client.categories(c)
+                val freshMovies = client.allMovies(c)
+                rawCategories = freshCategories
+                rawMovies = freshMovies
+                catalogUpdatedAt = System.currentTimeMillis()
+                rebuildCatalogView()
+                withContext(Dispatchers.IO) { cache.save(freshCategories, freshMovies) }
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                browseBusy = false
-                browseError = e.message ?: "Couldn't load movies"
+                loadError = e.message ?: "Couldn't load the catalogue"
+            } finally {
+                loading = false
+                refreshing = false
             }
         }
     }
 
-    fun openDetails(movie: Movie) {
-        val c = credentials ?: return
-        lastOpenedMovieId = movie.streamId
+    /** Re-applies the config's rules to the downloaded catalogue. */
+    private fun rebuildCatalogView() {
+        val shown = CategoryRules.apply(rawCategories, config)
+        // Movies in a hidden category must not appear anywhere: not in rows, search or favourites.
+        val hiddenIds = rawCategories.mapTo(HashSet()) { it.id } - shown.flatMapTo(HashSet()) { it.ids }
+        val cleaner = TitleCleaner(config.titleCleanup)
+        val cleaned = rawMovies.mapNotNull { m ->
+            if (m.categoryId in hiddenIds) return@mapNotNull null
+            val name = cleaner.clean(m.name)
+            if (name == m.name) m else m.copy(name = name)
+        }
+        val used = cleaned.mapNotNullTo(HashSet()) { it.categoryId }
+        movies = cleaned
+        byId = cleaned.associateBy { it.streamId }
+        categories = shown.filter { c -> c.ids.any { it in used } }
+        categoryMovies.clear()
+
+        val s = section
+        if (s is Section.CategoryView && categories.none { it.name == s.name }) section = Section.Home
+        rebuildHome()
+        if (query.isNotBlank()) runSearch(immediate = true)
+    }
+
+    fun moviesIn(categoryName: String): List<Movie> = categoryMovies.getOrPut(categoryName) {
+        val ids = categories.firstOrNull { it.name == categoryName }?.ids ?: return@getOrPut emptyList()
+        movies.filter { it.categoryId in ids }
+    }
+
+    fun favoriteMovies(): List<Movie> = favorites.mapNotNull { byId[it] }
+
+    private fun rebuildHome() {
+        val limit = config.rowLimit
+        val rows = ArrayList<HomeRow>()
+        for (entry in config.homeRows) {
+            val key = entry.trim()
+            val row = when {
+                key.equals("continue", true) -> HomeRow(
+                    "continue", "Continue Watching",
+                    progress.entries.sortedByDescending { it.value.updatedAt }.mapNotNull { byId[it.key] }.take(limit),
+                )
+                key.equals("favorites", true) || key.equals("favourites", true) ->
+                    HomeRow("favorites", "Favourites", favoriteMovies().take(limit))
+                key.equals("recent", true) -> HomeRow(
+                    "recent", "Recently Added",
+                    if (movies.any { it.added > 0 }) movies.sortedByDescending { it.added }.take(limit) else emptyList(),
+                )
+                key.startsWith("category:", true) -> {
+                    val wanted = key.substringAfter(':').trim()
+                    val category = categories.firstOrNull { it.name.equals(wanted, true) }
+                    if (category == null) null
+                    else HomeRow("category:${category.name}", category.name, moviesIn(category.name).take(limit))
+                }
+                else -> null
+            }
+            if (row != null && row.movies.isNotEmpty() && rows.none { it.id == row.id }) rows += row
+        }
+        homeRows = rows
+    }
+
+    // ---------- Navigation ----------
+
+    fun select(s: Section) {
+        lastOpenedKey = null
+        section = s
+    }
+
+    fun openDetails(movie: Movie, rowId: String) {
+        val c = credentials() ?: return
+        lastOpenedKey = "$rowId:${movie.streamId}"
         details = null
         detailsBusy = true
         screen = Screen.Details(movie)
@@ -170,7 +435,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         detailsJob = viewModelScope.launch {
             try {
                 details = client.details(c, movie.streamId)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 details = null // The details page still works without extra info.
@@ -179,25 +444,92 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun play(movie: Movie) {
-        val c = credentials ?: return
+    fun play(movie: Movie, fromStart: Boolean = false) {
+        val c = credentials() ?: return
         val ext = details?.extension ?: movie.extension
-        screen = Screen.Player(movie, XtreamUrls.movieStream(c, movie.streamId, ext))
+        val startAt = if (fromStart) 0L else savedPosition(movie.streamId)
+        screen = Screen.Player(movie, XtreamUrls.movieStream(c, movie.streamId, ext), startAt)
     }
 
     /** Returns true if the back press was handled inside the app. */
     fun back(): Boolean = when (val s = screen) {
         is Screen.Player -> { screen = Screen.Details(s.movie); true }
-        is Screen.Details -> { screen = Screen.Browse; true }
-        else -> false
+        is Screen.Details -> { screen = Screen.Main; true }
+        is Screen.Password -> { screen = Screen.Main; true }
+        Screen.Login -> if (playlists.isNotEmpty()) { screen = Screen.Main; true } else false
+        Screen.Main -> if (section != Section.Home && active != null) { select(Section.Home); true } else false
     }
 
-    fun savedPosition(streamId: Int): Long = positions.getLong(streamId.toString(), 0L)
+    // ---------- Favourites, watched, progress ----------
+
+    fun toggleFavorite(movie: Movie) {
+        val id = movie.streamId
+        // Newest favourite first.
+        favorites = if (id in favorites) favorites - id else linkedSetOf(id).apply { addAll(favorites) }
+        library?.saveFavorites(favorites)
+        rebuildHome()
+    }
+
+    fun toggleWatched(movie: Movie) {
+        val id = movie.streamId
+        watched = if (id in watched) watched - id else watched + id
+        library?.saveWatched(watched)
+        if (id in watched) clearProgress(id)
+    }
+
+    fun savedPosition(streamId: Int): Long = progress[streamId]?.position ?: 0L
 
     fun savePosition(streamId: Int, positionMs: Long, durationMs: Long) {
-        // Forget the position once the film is basically finished or barely started.
         val finished = durationMs > 0 && positionMs > durationMs * 0.95
-        if (finished || positionMs < 30_000) positions.edit().remove(streamId.toString()).apply()
-        else positions.edit().putLong(streamId.toString(), positionMs).apply()
+        when {
+            finished -> {
+                watched = watched + streamId
+                library?.saveWatched(watched)
+                clearProgress(streamId)
+            }
+            // Barely started: not worth a Continue Watching entry.
+            positionMs < 30_000 -> clearProgress(streamId)
+            else -> {
+                val p = Progress(positionMs, durationMs, System.currentTimeMillis())
+                progress = progress + (streamId to p)
+                library?.saveProgress(streamId, p)
+                rebuildHome()
+            }
+        }
     }
+
+    private fun clearProgress(streamId: Int) {
+        if (streamId !in progress) return
+        progress = progress - streamId
+        library?.saveProgress(streamId, null)
+        rebuildHome()
+    }
+
+    // ---------- Search ----------
+
+    fun search(text: String) {
+        query = text
+        runSearch(immediate = false)
+    }
+
+    private fun runSearch(immediate: Boolean) {
+        searchJob?.cancel()
+        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) {
+            searchResults = emptyList()
+            return
+        }
+        val all = movies
+        searchJob = viewModelScope.launch {
+            if (!immediate) delay(250) // wait for typing to pause
+            searchResults = withContext(Dispatchers.Default) {
+                all.asSequence().filter { m ->
+                    val name = m.name.lowercase()
+                    words.all { it in name }
+                }.take(120).toList()
+            }
+        }
+    }
+
+    private fun timeNow(): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
 }

@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.example.firetvmovies.Accent
+import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.AppViewModel
 
 @Composable
@@ -73,8 +73,36 @@ fun LoginScreen(vm: AppViewModel) {
     }
 }
 
+/** Asks for the password of a playlist that the config file lists. */
 @Composable
-private fun Field(
+fun PasswordScreen(vm: AppViewModel, playlist: Playlist) {
+    var password by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val first = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Password for ${playlist.name}", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "${playlist.username} at ${playlist.server}. The password is saved on this device only.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.7f),
+            )
+            Field("Password", password, { password = it }, Modifier.focusRequester(first),
+                keyboardType = KeyboardType.Password, hidden = true,
+                onNext = { focus.moveFocus(FocusDirection.Down) })
+            Button(onClick = { vm.submitPassword(playlist, password) }, enabled = !vm.loginBusy) {
+                Text(if (vm.loginBusy) "Checking…" else "Save and open")
+            }
+            vm.loginError?.let { Text(it, color = Color(0xFFFF8A80)) }
+        }
+    }
+}
+
+@Composable
+internal fun Field(
     label: String,
     value: String,
     onChange: (String) -> Unit,
@@ -84,6 +112,7 @@ private fun Field(
     onNext: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val accent = MaterialTheme.colorScheme.primary
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -99,11 +128,11 @@ private fun Field(
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
-            focusedBorderColor = Accent,
-            focusedLabelColor = Accent,
+            focusedBorderColor = accent,
+            focusedLabelColor = accent,
             unfocusedBorderColor = Color.White.copy(alpha = 0.4f),
             unfocusedLabelColor = Color.White.copy(alpha = 0.6f),
-            cursorColor = Accent,
+            cursorColor = accent,
         ),
         // Text boxes swallow the remote's Up/Down keys, so move focus by hand.
         modifier = modifier.fillMaxWidth().onPreviewKeyEvent { event ->

@@ -1,0 +1,23 @@
+{
+  "appTitle": "My Movies",
+  "accentColor": "#F5B841",
+  "posterColumns": 6,
+  "catalogRefreshHours": 12,
+
+  "playlists": [],
+
+  "home": {
+    "rows": ["continue", "favorites", "recent"],
+    "rowLimit": 30
+  },
+
+  "categories": {
+    "hide": [],
+    "rename": {},
+    "merge": [],
+    "pin": [],
+    "sort": "provider"
+  },
+
+  "titleCleanup": []
+}
