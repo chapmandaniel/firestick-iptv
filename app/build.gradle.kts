@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.firetvmovies"
         minSdk = 25 // Fire OS 6 and newer
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
         // The app reads its settings from this file at every launch.
         buildConfigField(
             "String", "CONFIG_URL",

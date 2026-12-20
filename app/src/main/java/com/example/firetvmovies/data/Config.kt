@@ -18,7 +18,10 @@ data class AppConfig(
     val accentColor: String? = null,
     val posterColumns: Int = 6,
     val catalogRefreshHours: Int = 12,
+    /** Provider accounts ("accounts" in the file). */
     val playlists: List<PlaylistConfig> = emptyList(),
+    /** Curated playlists to show ("playlists" in the file): ids of files in config/lists/. */
+    val lists: List<String> = emptyList(),
     val homeRows: List<String> = listOf("continue", "favorites", "recent"),
     val rowLimit: Int = 30,
     val hide: List<String> = emptyList(),
@@ -51,13 +54,18 @@ object ConfigParser {
             accentColor = root.str("accentColor"),
             posterColumns = (root.int("posterColumns") ?: d.posterColumns).coerceIn(3, 9),
             catalogRefreshHours = (root.int("catalogRefreshHours") ?: d.catalogRefreshHours).coerceAtLeast(1),
-            playlists = root.list("playlists").mapNotNull { e ->
+            // Accounts live under "accounts". Objects under "playlists" are still read as accounts,
+            // because that is where they lived before curated playlists took that name.
+            playlists = (root.list("accounts") + root.list("playlists")).mapNotNull { e ->
                 val o = e as? JsonObject ?: return@mapNotNull null
                 val name = o.str("name") ?: return@mapNotNull null
                 val server = o.str("server") ?: return@mapNotNull null
                 val username = o.str("username") ?: return@mapNotNull null
                 PlaylistConfig(o.str("id") ?: slug(name), name, server, username)
             }.distinctBy { it.id },
+            lists = root.list("playlists").mapNotNull { e ->
+                (e as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim()?.takeIf { it.isNotEmpty() }
+            }.map { listId(it) }.distinct(),
             homeRows = home?.strings("rows") ?: d.homeRows,
             rowLimit = (home?.int("rowLimit") ?: d.rowLimit).coerceIn(5, 100),
             hide = cats?.strings("hide") ?: d.hide,
@@ -73,6 +81,24 @@ object ConfigParser {
             sort = cats?.str("sort") ?: d.sort,
             titleCleanup = root.strings("titleCleanup") ?: d.titleCleanup,
             hideTitles = root.obj("movies")?.strings("hide") ?: d.hideTitles,
+        )
+    }
+
+    /** "Hallmark Mysteries" and "hallmark-mysteries.json" both name the file hallmark-mysteries.json. */
+    fun listId(text: String): String = slug(text.removeSuffix(".json"))
+
+    /** Reads a curated playlist file. */
+    fun parseList(id: String, text: String): MovieListDef {
+        val root = try {
+            json.parseToJsonElement(text) as? JsonObject
+        } catch (e: Exception) {
+            throw ConfigException("Playlist \"$id\" isn't valid JSON: ${e.message?.lineSequence()?.firstOrNull()}")
+        } ?: throw ConfigException("Playlist \"$id\" must be a JSON object")
+        return MovieListDef(
+            id = id,
+            name = root.str("name") ?: id,
+            titles = root.strings("titles") ?: emptyList(),
+            sort = root.str("sort") ?: "title",
         )
     }
 
@@ -129,6 +155,56 @@ class NameMatcher(patterns: List<String>) {
                 }
             }
         }
+    }
+}
+
+/** A curated playlist as written in its file: a name and the titles that belong to it. */
+data class MovieListDef(val id: String, val name: String, val titles: List<String>, val sort: String = "title")
+
+/**
+ * Decides whether a movie title belongs to a curated playlist.
+ *
+ * An entry matches when the title contains it as whole words, so "Aurora Teagarden" matches
+ * "EN - Aurora Teagarden Mysteries: A Bone to Pick (2015)". Case, punctuation and look-alike
+ * characters are ignored. `*` inside an entry stands for any text.
+ */
+class TitleMatcher(entries: List<String>) {
+    private val plain = ArrayList<String>()
+    private val wild = ArrayList<Regex>()
+
+    init {
+        for (entry in entries) {
+            val e = normalize(entry, keepStars = true)
+            if (e.isBlank() || e.all { it == '*' || it == ' ' }) continue
+            if ('*' !in e) plain += " $e "
+            else {
+                val parts = e.split('*').map { it.trim() }
+                val body = parts.filter { it.isNotEmpty() }.joinToString(".*") { Regex.escape(it) }
+                val start = if (parts.first().isEmpty()) "" else " "
+                val end = if (parts.last().isEmpty()) "" else " "
+                wild += Regex(start + body + end)
+            }
+        }
+    }
+
+    val isEmpty: Boolean get() = plain.isEmpty() && wild.isEmpty()
+
+    fun matches(title: String): Boolean {
+        val t = " " + normalize(title, keepStars = false) + " "
+        return plain.any { it in t } || wild.any { it.containsMatchIn(t) }
+    }
+
+    companion object {
+        private val apostrophes = Regex("['’`]")
+        private val notWord = Regex("[^\\p{L}\\p{N}]+")
+        private val notWordOrStar = Regex("[^\\p{L}\\p{N}*]+")
+
+        fun normalize(text: String, keepStars: Boolean): String =
+            NameMatcher.plainText(text).lowercase()
+                .replace(apostrophes, "")
+                .replace("&", " and ")
+                .replace(if (keepStars) notWordOrStar else notWord, " ")
+                .trim()
     }
 }
 

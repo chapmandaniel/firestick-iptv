@@ -4,10 +4,12 @@
   "posterColumns": 6,
   "catalogRefreshHours": 12,
 
-  "playlists": [],
+  "accounts": [],
+
+  "playlists": ["hallmark-mysteries"],
 
   "home": {
-    "rows": ["continue", "favorites", "recent"],
+    "rows": ["continue", "favorites", "recent", "playlist:hallmark-mysteries"],
     "rowLimit": 30
   },
 

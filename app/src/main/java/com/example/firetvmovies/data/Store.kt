@@ -152,9 +152,30 @@ class ConfigStore(private val context: Context) {
         return config
     }
 
+    /** The best copy of a curated playlist available without the network, if any. */
+    fun localList(id: String): MovieListDef? {
+        val file = File(context.filesDir, "list_$id.json")
+        if (file.exists()) {
+            runCatching { ConfigParser.parseList(id, file.readText()) }.getOrNull()?.let { return it }
+        }
+        return runCatching {
+            ConfigParser.parseList(id, context.assets.open("lists/$id.json").bufferedReader().use { it.readText() })
+        }.getOrNull()
+    }
+
+    /** Parses a freshly downloaded playlist and keeps it for next time. Throws if it is broken. */
+    fun acceptList(id: String, text: String): MovieListDef {
+        val def = ConfigParser.parseList(id, text)
+        runCatching { File(context.filesDir, "list_$id.json").writeText(text) }
+        return def
+    }
+
     companion object {
         /** Tests point this at a fake server. */
         @Volatile
         var remoteUrl: String = com.example.firetvmovies.BuildConfig.CONFIG_URL
+
+        /** Playlist files sit in a lists/ folder next to the config file. */
+        fun listUrl(id: String): String = remoteUrl.substringBeforeLast('/') + "/lists/$id.json"
     }
 }

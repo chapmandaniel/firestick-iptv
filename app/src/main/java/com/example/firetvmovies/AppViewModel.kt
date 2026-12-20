@@ -12,16 +12,19 @@ import com.example.firetvmovies.data.CatalogCache
 import com.example.firetvmovies.data.Category
 import com.example.firetvmovies.data.CategoryRules
 import com.example.firetvmovies.data.ConfigException
+import com.example.firetvmovies.data.ConfigParser
 import com.example.firetvmovies.data.ConfigStore
 import com.example.firetvmovies.data.Credentials
 import com.example.firetvmovies.data.DisplayCategory
 import com.example.firetvmovies.data.Library
 import com.example.firetvmovies.data.Movie
 import com.example.firetvmovies.data.MovieDetails
+import com.example.firetvmovies.data.MovieListDef
 import com.example.firetvmovies.data.NameMatcher
 import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.data.Progress
 import com.example.firetvmovies.data.TitleCleaner
+import com.example.firetvmovies.data.TitleMatcher
 import com.example.firetvmovies.data.XtreamClient
 import com.example.firetvmovies.data.XtreamUrls
 import kotlinx.coroutines.CancellationException
@@ -48,11 +51,16 @@ sealed interface Section {
     data object Search : Section
     data object Favorites : Section
     data class CategoryView(val name: String) : Section
+    /** A curated playlist from config/lists/. */
+    data class ListView(val id: String) : Section
     data object Playlists : Section
     data object Settings : Section
 }
 
 data class HomeRow(val id: String, val title: String, val movies: List<Movie>)
+
+/** A curated playlist with the movies from the current catalogue that belong to it. */
+data class MovieList(val id: String, val name: String, val movies: List<Movie>)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val accounts = Accounts(app)
@@ -105,6 +113,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var homeRows by mutableStateOf<List<HomeRow>>(emptyList())
         private set
+    /** Curated playlists, in the order the config lists them. */
+    var lists by mutableStateOf<List<MovieList>>(emptyList())
+        private set
     /** How much the config is hiding, shown under Settings so rules can be checked. */
     var hiddenCategoryCount by mutableStateOf(0)
         private set
@@ -139,12 +150,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var catalogJob: Job? = null
     private var detailsJob: Job? = null
     private var searchJob: Job? = null
+    private var listDefs: Map<String, MovieListDef> = emptyMap()
+    private var listsJob: Job? = null
+    private var listFetchJob: Job? = null
 
     init {
         val (local, source) = configStore.local()
         config = local
         configStatus = "Using the $source"
         rebuildPlaylists()
+        loadLists()
 
         val start = playlists.firstOrNull { it.id == accounts.activeId && hasPassword(it) }
             ?: playlists.firstOrNull { hasPassword(it) }
@@ -167,7 +182,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val fresh = configStore.accept(text)
                 configError = null
                 configStatus = "Loaded from GitHub at ${timeNow()}"
-                if (fresh != config) applyConfig(fresh)
+                if (fresh != config) applyConfig(fresh) else loadLists()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ConfigException) {
@@ -183,6 +198,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyConfig(fresh: AppConfig) {
         config = fresh
         rebuildPlaylists()
+        loadLists()
         val current = active
         if (current != null && playlists.none { it.id == current.id }) {
             // The active playlist was removed from the config.
@@ -194,6 +210,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rebuildCatalogView()
         }
     }
+
+    /** Reads the curated playlists the config names: saved copies first, then fresh ones from GitHub. */
+    private fun loadLists() {
+        val ids = config.lists
+        listDefs = ids.mapNotNull { id -> configStore.localList(id)?.let { id to it } }.toMap()
+        rebuildLists()
+        listFetchJob?.cancel()
+        if (ids.isEmpty()) return
+        listFetchJob = viewModelScope.launch {
+            var changed = false
+            for (id in ids) {
+                try {
+                    val def = configStore.acceptList(id, client.text(ConfigStore.listUrl(id)))
+                    if (listDefs[id] != def) {
+                        listDefs = listDefs + (id to def)
+                        changed = true
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ConfigException) {
+                    configError = e.message
+                } catch (e: Exception) {
+                    if (id !in listDefs) configError = "Couldn't download the playlist \"$id\" (${e.message})."
+                }
+            }
+            if (changed) rebuildLists()
+        }
+    }
+
+    /** Works out which catalogue movies belong to each curated playlist. */
+    private fun rebuildLists() {
+        listsJob?.cancel()
+        val defs = config.lists.mapNotNull { listDefs[it] }
+        val all = movies
+        if (defs.isEmpty()) {
+            lists = emptyList()
+            rebuildHome()
+            return
+        }
+        listsJob = viewModelScope.launch {
+            lists = withContext(Dispatchers.Default) {
+                defs.map { def ->
+                    val matcher = TitleMatcher(def.titles)
+                    val found = if (matcher.isEmpty) emptyList() else all.filter { matcher.matches(it.name) }
+                    MovieList(
+                        def.id, def.name,
+                        when (def.sort.lowercase()) {
+                            "added" -> found.sortedByDescending { it.added }
+                            "provider" -> found
+                            else -> found.sortedBy { it.name.lowercase() }
+                        },
+                    )
+                }
+            }
+            val s = section
+            if (s is Section.ListView && lists.none { it.id == s.id }) section = Section.Home
+            rebuildHome()
+        }
+    }
+
+    fun moviesInList(id: String): List<Movie> = lists.firstOrNull { it.id == id }?.movies ?: emptyList()
 
     private fun rebuildPlaylists() {
         val fromConfig = config.playlists.map {
@@ -389,6 +466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = section
         if (s is Section.CategoryView && categories.none { it.name == s.name }) section = Section.Home
         rebuildHome()
+        rebuildLists()
         if (query.isNotBlank()) runSearch(immediate = true)
     }
 
@@ -415,6 +493,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "recent", "Recently Added",
                     if (movies.any { it.added > 0 }) movies.sortedByDescending { it.added }.take(limit) else emptyList(),
                 )
+                key.startsWith("playlist:", true) -> {
+                    val wanted = ConfigParser.listId(key.substringAfter(':'))
+                    lists.firstOrNull { it.id == wanted }
+                        ?.let { HomeRow("playlist:${it.id}", it.name, it.movies.take(limit)) }
+                }
                 key.startsWith("category:", true) -> {
                     val wanted = key.substringAfter(':').trim()
                     val category = categories.firstOrNull { it.name.equals(wanted, true) }

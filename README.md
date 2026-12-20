@@ -6,7 +6,8 @@ A movie browser for Xtream Codes accounts, built for Fire OS 6 and newer
 - Home screen with Continue Watching, Favourites and Recently Added rows
 - Search across the whole catalogue
 - Favourites, watched marks and resume
-- Several accounts ("playlists") with a switcher
+- Playlists: hand-picked sets of movies, kept as files in `config/lists/`
+- Several provider accounts with a switcher
 - Categories you can hide, rename, merge, pin and sort
 
 ## Settings live in this repository

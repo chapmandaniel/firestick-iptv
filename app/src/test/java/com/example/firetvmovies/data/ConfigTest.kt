@@ -37,6 +37,61 @@ class ConfigTest {
     }
 
     @Test
+    fun accountsAndCuratedPlaylistsAreReadSeparately() {
+        val c = ConfigParser.parse(
+            """{"accounts": [{"name": "Main", "server": "a.test", "username": "u"}],
+                "playlists": ["Hallmark Mysteries", "kids.json", {"name": "Old Style", "server": "b.test", "username": "v"}]}""",
+        )
+        assertEquals(listOf("main", "old-style"), c.playlists.map { it.id })
+        assertEquals(listOf("hallmark-mysteries", "kids"), c.lists)
+    }
+
+    @Test
+    fun parsesAPlaylistFile() {
+        val def = ConfigParser.parseList("x", """{"name": "Night In", "titles": ["A", " ", "B*"], "sort": "added"}""")
+        assertEquals(MovieListDef("x", "Night In", listOf("A", "B*"), "added"), def)
+        assertEquals(MovieListDef("x", "x", emptyList(), "title"), ConfigParser.parseList("x", "{}"))
+        assertThrows(ConfigException::class.java) { ConfigParser.parseList("x", "nope {") }
+    }
+
+    @Test
+    fun playlistEntriesMatchWholeWordsIgnoringPunctuation() {
+        val m = TitleMatcher(listOf("Murder, She Baked", "Darrow & Darrow", "Martha's Vineyard Myster*", "Mystery 101", "*Quinn*"))
+        assertTrue(m.matches("EN - Murder She Baked: A Chocolate Chip Cookie Mystery (2015)"))
+        assertTrue(m.matches("Darrow and Darrow 2: In the Key of Murder"))
+        assertTrue(m.matches("Riddled with Deceit - A Marthas Vineyard Mystery [HD]"))
+        assertTrue(m.matches("A Beautiful Place to Die: A Martha’s Vineyard Mysteries"))
+        assertTrue(m.matches("MYSTERY 101: PLAYING DEAD"))
+        assertTrue(m.matches("Francesca Quinn, PI"))
+        assertTrue(!m.matches("Mystery 1010"))          // whole words only
+        assertTrue(!m.matches("History 101"))
+        assertTrue(!m.matches("Murder She Wrote"))
+        assertTrue(TitleMatcher(listOf("", "*", " * ")).isEmpty)
+    }
+
+    @Test
+    fun hallmarkMysteriesFileMatchesItsFranchisesAndNotLookAlikes() {
+        val def = ConfigParser.parseList("hallmark-mysteries", java.io.File("../config/lists/hallmark-mysteries.json").readText())
+        assertEquals("Hallmark Mysteries", def.name)
+        val m = TitleMatcher(def.titles)
+        for (title in listOf(
+            "Aurora Teagarden Mysteries: A Bone to Pick (2015)",
+            "Garage Sale Mystery: The Deadly Room",
+            "Garage Sale Mysteries - Murder In D Minor",
+            "Sweet Revenge: A Hannah Swensen Mystery",
+            "EN - Crossword Mysteries: Abracadaver",
+            "Dead Over Diamonds: Picture Perfect Mysteries",
+            "Witness to Murder: A Darrow Mystery",
+            "Signed Sealed Delivered: The Vows We Have Made",
+            "Jane Doe - Now You See It Now You Dont",
+            "Curious Caterer: Dying for Chocolate (2022)",
+        )) assertTrue(title, m.matches(title))
+        for (title in listOf("The Autopsy of Jane Doe", "Mystery Men", "Murder Mystery 2", "Hallmark Hall of Fame: The Lost Valentine")) {
+            assertTrue(title, !m.matches(title))
+        }
+    }
+
+    @Test
     fun parsesMovieTitleHideList() {
         assertEquals(listOf("*4K*"), ConfigParser.parse("""{"movies": {"hide": ["*4K*"]}}""").hideTitles)
     }

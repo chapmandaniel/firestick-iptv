@@ -95,6 +95,11 @@ fun MainScreen(vm: AppViewModel) {
                     vm, s.name, "category:${s.name}", vm.moviesIn(s.name), lastOpened,
                     empty = "No movies in this category.",
                 )
+                is Section.ListView -> GridSection(
+                    vm, vm.lists.firstOrNull { it.id == s.id }?.name ?: "Playlist", "playlist:${s.id}",
+                    vm.moviesInList(s.id), lastOpened,
+                    empty = "None of this playlist's movies are in your catalogue.",
+                )
                 Section.Playlists -> PlaylistsSection(vm)
                 Section.Settings -> SettingsSection(vm)
             }
@@ -135,11 +140,23 @@ private fun Sidebar(vm: AppViewModel, selectedItem: FocusRequester) {
                     add("Search" to Section.Search)
                     add("Favourites" to Section.Favorites)
                 }
-                add("Playlists" to Section.Playlists)
+                add("Accounts" to Section.Playlists)
                 add("Settings" to Section.Settings)
             }
             items(fixed, key = { "menu:${it.first}" }) { (label, target) ->
                 MenuItem(label, vm.section == target, selectedItem) { vm.select(target) }
+            }
+            if (vm.lists.isNotEmpty() && vm.active != null) {
+                item(key = "label:playlists") {
+                    Text(
+                        "PLAYLISTS", style = MaterialTheme.typography.labelSmall, color = Dim,
+                        modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                items(vm.lists, key = { "playlist:${it.id}" }) { list ->
+                    val target = Section.ListView(list.id)
+                    MenuItem(list.name, vm.section == target, selectedItem) { vm.select(target) }
+                }
             }
             if (vm.categories.isNotEmpty()) {
                 item(key = "label:categories") {
@@ -328,15 +345,15 @@ private fun SearchSection(vm: AppViewModel, lastOpened: FocusRequester) {
 private fun PlaylistsSection(vm: AppViewModel) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
         item {
-            Text("Playlists", style = MaterialTheme.typography.titleLarge)
+            Text("Accounts", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Accounts from the config file, plus any account typed in on this device.",
+                "Provider accounts from the config file, plus any account typed in on this device.",
                 style = MaterialTheme.typography.bodySmall, color = Dim,
             )
             Spacer(Modifier.height(8.dp))
         }
         if (vm.playlists.isEmpty()) {
-            item { Text("No playlists yet.", color = Dim) }
+            item { Text("No accounts yet.", color = Dim) }
         }
         items(vm.playlists, key = { it.id }) { p ->
             val state = when {
@@ -427,7 +444,7 @@ private fun CatalogMessage(vm: AppViewModel, idle: String) {
                     Text(error, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
                     Button(onClick = vm::refreshCatalog) { Text("Try again") }
                 }
-                vm.active == null -> Text("Choose a playlist to start.", color = Color.White.copy(alpha = 0.8f))
+                vm.active == null -> Text("Choose an account to start.", color = Color.White.copy(alpha = 0.8f))
                 else -> Text(idle, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
             }
         }

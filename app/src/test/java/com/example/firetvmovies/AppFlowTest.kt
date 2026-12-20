@@ -82,12 +82,16 @@ class AppFlowTest {
                     return MockResponse().setHeader("Content-Type", "image/png")
                         .setBody(if (wide) image(960, 540, seed) else image(200, 300, seed))
                 }
+                if (url.encodedPath == "/lists/mystery-night.json") {
+                    return MockResponse().setBody("""{"name": "Mystery Night", "titles": ["Funny Film 1*", "action film 2"]}""")
+                }
                 if (url.encodedPath == "/config.json") {
                     return MockResponse().setBody(
                         """{
                           "appTitle": "Test Flix", "accentColor": "#4FC3F7", "posterColumns": 5,
-                          "playlists": [{"name": "Second Box", "server": "$base", "username": "me2"}],
-                          "home": {"rows": ["continue", "favorites", "recent", "category:Laughs"]},
+                          "accounts": [{"name": "Second Box", "server": "$base", "username": "me2"}],
+                          "playlists": ["Mystery Night"],
+                          "home": {"rows": ["continue", "favorites", "recent", "playlist:mystery-night", "category:Laughs"]},
                           "categories": {"hide": ["Adult*"], "rename": {"Comedy": "Laughs"}, "pin": ["Laughs"]},
                           "movies": {"hide": ["Action Film 13*", "*film 12 *"]},
                           "titleCleanup": ["\\[4K\\]"]
@@ -210,8 +214,15 @@ class AppFlowTest {
             pause()
             compose.onRoot().captureRoboImage("build/screens/6-category.png")
 
-            // The playlist from the config file is listed and still needs its password.
-            click("Playlists")
+            // A curated playlist: Funny Film 1, 10, 11, 13, 14 (12 is hidden) and Action Film 2.
+            click("Mystery Night")
+            waitFor("6 movies")
+            compose.onAllNodesWithText("Action Film 2").onFirst().assertIsDisplayed()
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/6b-playlist.png")
+
+            // The account from the config file is listed and still needs its password.
+            click("Accounts")
             waitFor("Second Box")
             compose.onNodeWithText("Needs password").assertIsDisplayed()
             compose.onNodeWithText("In use").assertIsDisplayed()

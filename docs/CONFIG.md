@@ -29,28 +29,77 @@ Every setting is optional. Anything you leave out keeps its default.
 
 ## Playlists
 
-Each playlist is an Xtream Codes account. The app asks for the password the
-first time you open one.
+A playlist is a hand-picked set of movies, such as "Hallmark Mysteries". Each
+one is a file in [`config/lists/`](../config/lists), and the config names the
+ones to show:
 
 ```json
-"playlists": [
+"playlists": ["hallmark-mysteries", "christmas"]
+```
+
+That shows `config/lists/hallmark-mysteries.json` and `config/lists/christmas.json`
+in the menu, in that order. To also get a playlist as a row on the home screen,
+add `"playlist:hallmark-mysteries"` to the home rows.
+
+A playlist file looks like this:
+
+```json
+{
+  "name": "Christmas",
+  "sort": "title",
+  "titles": [
+    "Home Alone",
+    "Die Hard",
+    "The Santa Clause*",
+    "*Grinch*"
+  ]
+}
+```
+
+| Setting | Meaning |
+|---|---|
+| `name` | Name shown in the app |
+| `titles` | What belongs in the playlist (see below) |
+| `sort` | `"title"` (A–Z, the default), `"added"` (newest first) or `"provider"` |
+
+A movie is in the playlist when its title contains one of the entries as whole
+words. Case, punctuation and tags around the title don't matter, so
+`"Aurora Teagarden"` matches `EN - Aurora Teagarden Mysteries: A Bone to Pick (2015)`.
+That makes one entry enough for a whole film series. `*` stands for any text:
+`"Garage Sale Myster*"` covers both "Mystery" and "Mysteries".
+
+Because matching is by words in the title, a short entry can pull in unrelated
+movies: `"Jane Doe"` would also match "The Autopsy of Jane Doe". Use the full
+title when a name is that common.
+
+Only movies your provider actually has can appear, and movies hidden by the
+category or title rules stay hidden. To add a playlist: create the file in
+`config/lists/`, add its name to `"playlists"`, commit, and restart the app.
+
+## Accounts
+
+Each account is an Xtream Codes login. The app asks for the password the first
+time you open one.
+
+```json
+"accounts": [
   { "name": "Main", "server": "http://example.com:8080", "username": "myuser" },
   { "name": "Backup", "server": "http://other.example:80", "username": "myuser2" }
 ]
 ```
 
 `id` is optional and defaults to the name in lower case. Favourites and watch
-history are stored per `id`, so keep it stable if you rename a playlist.
+history are stored per `id`, so keep it stable if you rename an account.
 
 The server address and username are visible to anyone who finds this
-repository. If you'd rather not publish them, leave `playlists` empty and sign
-in on the device instead (Playlists → Add an account on this device).
+repository. If you'd rather not publish them, leave `accounts` empty and sign
+in on the device instead (Accounts → Add an account on this device).
 
 ## Home screen
 
 ```json
 "home": {
-  "rows": ["continue", "favorites", "recent", "category:Kids"],
+  "rows": ["continue", "favorites", "recent", "playlist:hallmark-mysteries", "category:Kids"],
   "rowLimit": 30
 }
 ```
@@ -60,6 +109,7 @@ in on the device instead (Playlists → Add an account on this device).
 | `continue` | Movies you started and haven't finished |
 | `favorites` | Your favourites, newest first |
 | `recent` | The newest additions to the catalogue |
+| `playlist:NAME` | The first movies of a playlist, using its file name |
 | `category:NAME` | The first movies of a category, using its name as shown in the app |
 
 Rows appear in the order listed. A row with nothing in it is left out.
