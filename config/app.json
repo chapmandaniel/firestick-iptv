@@ -12,7 +12,7 @@
   },
 
   "categories": {
-    "hide": [],
+    "hide": ["ES -*", "PT/BR*", "BR -*", "AF -*", "FR -*", "QC -*", "IN -*", "SO -*"],
     "rename": {},
     "merge": [],
     "pin": [],
