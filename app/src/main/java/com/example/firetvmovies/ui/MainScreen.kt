@@ -397,6 +397,10 @@ private fun SettingsSection(vm: AppViewModel) {
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(vm.catalogUpdatedAt))
             } else "never"
             Text("${vm.movies.size} movies in ${vm.categories.size} categories. Last updated: $updated.", color = Dim)
+            Text(
+                "Hidden by the config: ${vm.hiddenCategoryCount} categories, ${vm.hiddenMovieCount} movies.",
+                color = Dim,
+            )
             vm.loadError?.let { Text(it, color = Color(0xFFFF8A80)) }
             Spacer(Modifier.height(8.dp))
             Button(onClick = vm::refreshCatalog, enabled = vm.active != null && !vm.refreshing) {

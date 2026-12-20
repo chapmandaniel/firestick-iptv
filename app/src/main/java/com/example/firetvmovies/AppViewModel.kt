@@ -18,6 +18,7 @@ import com.example.firetvmovies.data.DisplayCategory
 import com.example.firetvmovies.data.Library
 import com.example.firetvmovies.data.Movie
 import com.example.firetvmovies.data.MovieDetails
+import com.example.firetvmovies.data.NameMatcher
 import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.data.Progress
 import com.example.firetvmovies.data.TitleCleaner
@@ -103,6 +104,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var categories by mutableStateOf<List<DisplayCategory>>(emptyList())
         private set
     var homeRows by mutableStateOf<List<HomeRow>>(emptyList())
+        private set
+    /** How much the config is hiding, shown under Settings so rules can be checked. */
+    var hiddenCategoryCount by mutableStateOf(0)
+        private set
+    var hiddenMovieCount by mutableStateOf(0)
         private set
 
     // Per-playlist personal data
@@ -365,8 +371,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Movies in a hidden category must not appear anywhere: not in rows, search or favourites.
         val hiddenIds = rawCategories.mapTo(HashSet()) { it.id } - shown.flatMapTo(HashSet()) { it.ids }
         val cleaner = TitleCleaner(config.titleCleanup)
+        val hiddenTitles = NameMatcher(config.hideTitles)
         val cleaned = rawMovies.mapNotNull { m ->
             if (m.categoryId in hiddenIds) return@mapNotNull null
+            if (!hiddenTitles.isEmpty && hiddenTitles.matches(m.name)) return@mapNotNull null
             val name = cleaner.clean(m.name)
             if (name == m.name) m else m.copy(name = name)
         }
@@ -374,6 +382,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         movies = cleaned
         byId = cleaned.associateBy { it.streamId }
         categories = shown.filter { c -> c.ids.any { it in used } }
+        hiddenCategoryCount = hiddenIds.size
+        hiddenMovieCount = rawMovies.size - cleaned.size
         categoryMovies.clear()
 
         val s = section

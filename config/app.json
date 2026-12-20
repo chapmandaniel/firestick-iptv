@@ -14,11 +14,15 @@
   "categories": {
     "hide": ["ES -*", "PT/BR*", "BR -*", "AF -*", "FR -*", "QC -*", "IN -*", "SO -*", "PK -*", "LA -*", "DE -*", "IT -*", "NL -*", "PL -*",
       "GR -*", "IL -*", "NORDIC*", "SVEN*", "DANSKE*", "NORGE*", "*SLANDS*", "SUOMEN*", "RU -*", "BG -*", "ASIA*", "8K*", "*3840*", "BN -*", "BE -*", "AL -*", "KU -*", "TR -*", "IR -*",
-      "CN -*", "PH -*", "JP -*", "*ا*", "*ل*", "*ي*", "*و*", "*م*", "MT -*", "RO -*", "*ARABIA*", "*⁴ᴷ*", "*⁴ᵏ*"],
+      "CN -*", "PH -*", "JP -*", "*ا*", "*ل*", "*ي*", "*و*", "*م*", "MT -*", "RO -*", "*ARABIA*", "*4K*"],
     "rename": {},
     "merge": [],
     "pin": [],
     "sort": "provider"
+  },
+
+  "movies": {
+    "hide": ["*4K*"]
   },
 
   "titleCleanup": []

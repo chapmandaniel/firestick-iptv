@@ -27,6 +27,8 @@ data class AppConfig(
     val pin: List<String> = emptyList(),
     val sort: String = "provider",
     val titleCleanup: List<String> = emptyList(),
+    /** Movies whose title matches any of these are hidden everywhere. */
+    val hideTitles: List<String> = emptyList(),
 )
 
 class ConfigException(message: String) : Exception(message)
@@ -70,6 +72,7 @@ object ConfigParser {
             pin = cats?.strings("pin") ?: d.pin,
             sort = cats?.str("sort") ?: d.sort,
             titleCleanup = root.strings("titleCleanup") ?: d.titleCleanup,
+            hideTitles = root.obj("movies")?.strings("hide") ?: d.hideTitles,
         )
     }
 
@@ -86,16 +89,46 @@ object ConfigParser {
     }
 }
 
-/** Matches names against patterns where `*` stands for any text. Case is ignored. */
+/**
+ * Matches names against patterns where `*` stands for any text. Case is ignored.
+ *
+ * Providers often write tags in look-alike characters ("⁴ᴷ", "ᴴᴰ", "ꜰʜᴅ", "４Ｋ"). Both the name
+ * and the pattern are also compared in plain form, so "*4K*" matches every such spelling.
+ */
 class NameMatcher(patterns: List<String>) {
-    private val regexes = patterns.map { toRegex(it) }
+    private val raw = patterns.map { toRegex(it) }
+    private val plain = patterns.map { toRegex(plainText(it)) }
 
-    fun matches(name: String): Boolean = regexes.any { it.matches(name.trim()) }
-    fun indexOf(name: String): Int = regexes.indexOfFirst { it.matches(name.trim()) }
+    val isEmpty: Boolean get() = raw.isEmpty()
+
+    fun matches(name: String): Boolean = indexOf(name) >= 0
+
+    fun indexOf(name: String): Int {
+        val trimmed = name.trim()
+        val i = raw.indexOfFirst { it.matches(trimmed) }
+        if (i >= 0) return i
+        val simple = plainText(trimmed)
+        return plain.indexOfFirst { it.matches(simple) }
+    }
 
     companion object {
         fun toRegex(pattern: String): Regex =
             pattern.trim().split("*").joinToString(".*") { Regex.escape(it) }.toRegex(RegexOption.IGNORE_CASE)
+
+        private const val SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ"
+        private const val SMALL_CAPS_PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWYZ"
+
+        /** Turns superscripts, full-width forms and small capitals into ordinary letters and digits. */
+        fun plainText(text: String): String {
+            val normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+            if (normalized.none { it in SMALL_CAPS }) return normalized
+            return buildString(normalized.length) {
+                for (ch in normalized) {
+                    val i = SMALL_CAPS.indexOf(ch)
+                    append(if (i >= 0) SMALL_CAPS_PLAIN[i] else ch)
+                }
+            }
+        }
     }
 }
 
@@ -120,10 +153,10 @@ object CategoryRules {
         }
 
         val hide = NameMatcher(config.hide)
-        val renames = config.rename.map { (from, to) -> NameMatcher.toRegex(from) to to }
+        val renames = config.rename.map { (from, to) -> NameMatcher(listOf(from)) to to }
         for (c in remaining) {
             if (hide.matches(c.name)) continue
-            val name = renames.firstOrNull { it.first.matches(c.name.trim()) }?.second ?: c.name.trim()
+            val name = renames.firstOrNull { it.first.matches(c.name) }?.second ?: c.name.trim()
             result += DisplayCategory(name, setOf(c.id))
         }
 

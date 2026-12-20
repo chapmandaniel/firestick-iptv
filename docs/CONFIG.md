@@ -85,10 +85,25 @@ Rows appear in the order listed. A row with nothing in it is left out.
 | `pin` | Categories to list first, in this order. Uses the names as shown in the app (after renaming and merging). |
 | `sort` | Order of the rest: `"provider"` (as the provider lists them) or `"az"`. |
 
-Names ignore upper and lower case. `*` stands for any text, so `"Adult*"`
+Names ignore upper and lower case, and look-alike characters count as the
+ordinary ones: `"*4K*"` matches `4K`, `⁴ᴷ`, `4ᴋ` and `４Ｋ` alike, and `"*HD*"`
+matches `ᴴᴰ`. `*` stands for any text, so `"Adult*"`
 matches every category starting with "Adult" and `"*4K*"` matches any category
 containing "4K". Rules are applied in this order: merge, hide, rename, then
 pin and sort. Categories that end up with the same name are combined.
+
+## Hiding individual movies
+
+```json
+"movies": {
+  "hide": ["*4K*", "*CAM*"]
+}
+```
+
+Any movie whose title matches is removed everywhere, whichever category it is
+in. The patterns work the same way as for categories. Settings shows how many
+categories and movies the config is currently hiding, which is the quickest way
+to check that a new rule matched something.
 
 ## Title clean-up
 

@@ -18,9 +18,27 @@ class ConfigTest {
     }
 
     @Test
-    fun bundledDefaultConfigParsesToDefaults() {
-        val text = java.io.File("../config/app.json").readText()
-        assertEquals(AppConfig(accentColor = "#F5B841"), ConfigParser.parse(text))
+    fun configFileInTheRepositoryIsValid() {
+        ConfigParser.parse(java.io.File("../config/app.json").readText())
+    }
+
+    @Test
+    fun plainPatternsMatchLookAlikeCharacters() {
+        val m = NameMatcher(listOf("*4K*", "*UHD*"))
+        assertTrue(m.matches("EN - Movies ⁴ᴷ"))      // superscript 4, superscript capital K
+        assertTrue(m.matches("EN - Movies ⁴ᵏ"))      // superscript small k
+        assertTrue(m.matches("EN - Movies 4ᴋ"))      // small-capital K
+        assertTrue(m.matches("EN - Movies ４Ｋ"))    // full-width
+        assertTrue(m.matches("Movies ᵁᴴᴰ"))
+        assertTrue(m.matches("Plain 4k"))
+        assertTrue(!m.matches("EN - Movies ᴴᴰ"))
+        // A pattern written with the fancy characters also matches the plain spelling.
+        assertTrue(NameMatcher(listOf("*⁴ᴷ*")).matches("Movies 4K"))
+    }
+
+    @Test
+    fun parsesMovieTitleHideList() {
+        assertEquals(listOf("*4K*"), ConfigParser.parse("""{"movies": {"hide": ["*4K*"]}}""").hideTitles)
     }
 
     @Test

@@ -89,6 +89,7 @@ class AppFlowTest {
                           "playlists": [{"name": "Second Box", "server": "$base", "username": "me2"}],
                           "home": {"rows": ["continue", "favorites", "recent", "category:Laughs"]},
                           "categories": {"hide": ["Adult*"], "rename": {"Comedy": "Laughs"}, "pin": ["Laughs"]},
+                          "movies": {"hide": ["Action Film 13*", "*film 12 *"]},
                           "titleCleanup": ["\\[4K\\]"]
                         }""",
                     )
@@ -205,7 +206,7 @@ class AppFlowTest {
 
             // A renamed category shows its movies in a grid.
             click("Laughs")
-            waitFor("14 movies")
+            waitFor("13 movies") // one of the 14 is hidden by a title rule
             pause()
             compose.onRoot().captureRoboImage("build/screens/6-category.png")
 
@@ -226,7 +227,8 @@ class AppFlowTest {
             click("Settings")
             waitFor("Config file")
             compose.onNodeWithText("Loaded from GitHub at", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("28 movies in 2 categories", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("25 movies in 2 categories", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Hidden by the config: 1 categories, 17 movies.").assertIsDisplayed()
             compose.onRoot().captureRoboImage("build/screens/8-settings.png")
         }
         val saved = context.getSharedPreferences("account", Context.MODE_PRIVATE)
