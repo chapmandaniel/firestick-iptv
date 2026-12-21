@@ -92,6 +92,18 @@ class ConfigTest {
     }
 
     @Test
+    fun cleanupStripsPrefixesFromCategoryNames() {
+        val config = ConfigParser.parse(
+            """{"categories": {"cleanup": ["^EN\\s*-\\s*"], "rename": {"EN - Comedy": "Laughs"}, "pin": ["Action"]}}""",
+        )
+        assertEquals(listOf("^EN\\s*-\\s*"), config.categoryCleanup)
+        val out = CategoryRules.apply(raw, config)
+        // "EN - Action" becomes "Action" and can be pinned by its clean name; the rename still wins.
+        assertEquals(listOf("Action", "Laughs", "Adult XXX", "Kids Cartoons", "Kids Movies", "Drama", "4K Action"), out.map { it.name })
+        assertEquals(setOf("1"), out.first().ids)
+    }
+
+    @Test
     fun parsesMovieTitleHideList() {
         assertEquals(listOf("*4K*"), ConfigParser.parse("""{"movies": {"hide": ["*4K*"]}}""").hideTitles)
     }

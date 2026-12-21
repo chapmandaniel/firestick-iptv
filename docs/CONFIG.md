@@ -120,6 +120,7 @@ Rows appear in the order listed. A row with nothing in it is left out.
 ```json
 "categories": {
   "hide":   ["Adult*", "*XXX*"],
+  "cleanup": ["^EN\\s*-\\s*"],
   "rename": { "EN - Action": "Action", "VOD | Comedy": "Comedy" },
   "merge":  [ { "name": "Kids", "from": ["Kids*", "*Cartoon*"] } ],
   "pin":    ["Kids", "Action"],
@@ -130,7 +131,8 @@ Rows appear in the order listed. A row with nothing in it is left out.
 | Setting | Meaning |
 |---|---|
 | `hide` | Categories to remove. Their movies also disappear from search, Recently Added and everywhere else. |
-| `rename` | Provider name → the name you want. |
+| `cleanup` | Text to strip from every category name. The example removes a leading `EN - `, so "EN - Action" shows as "Action". These are regular expressions, written the same way as in Title clean-up below. |
+| `rename` | Provider name → the name you want. Wins over `cleanup` for that category. |
 | `merge` | Combine several provider categories into one. |
 | `pin` | Categories to list first, in this order. Uses the names as shown in the app (after renaming and merging). |
 | `sort` | Order of the rest: `"provider"` (as the provider lists them) or `"az"`. |
@@ -139,8 +141,9 @@ Names ignore upper and lower case, and look-alike characters count as the
 ordinary ones: `"*4K*"` matches `4K`, `⁴ᴷ`, `4ᴋ` and `４Ｋ` alike, and `"*HD*"`
 matches `ᴴᴰ`. `*` stands for any text, so `"Adult*"`
 matches every category starting with "Adult" and `"*4K*"` matches any category
-containing "4K". Rules are applied in this order: merge, hide, rename, then
-pin and sort. Categories that end up with the same name are combined.
+containing "4K". Rules are applied in this order: merge, hide, rename, clean-up,
+then pin and sort. `hide`, `rename` and `merge` match the provider's original
+names; `pin` and home rows use the names as shown after clean-up. Categories that end up with the same name are combined.
 
 ## Hiding individual movies
 

@@ -29,6 +29,8 @@ data class AppConfig(
     val merge: List<MergeRule> = emptyList(),
     val pin: List<String> = emptyList(),
     val sort: String = "provider",
+    /** Patterns removed from category names, such as a leading "EN - ". */
+    val categoryCleanup: List<String> = emptyList(),
     val titleCleanup: List<String> = emptyList(),
     /** Movies whose title matches any of these are hidden everywhere. */
     val hideTitles: List<String> = emptyList(),
@@ -79,6 +81,7 @@ object ConfigParser {
             } ?: d.merge,
             pin = cats?.strings("pin") ?: d.pin,
             sort = cats?.str("sort") ?: d.sort,
+            categoryCleanup = cats?.strings("cleanup") ?: d.categoryCleanup,
             titleCleanup = root.strings("titleCleanup") ?: d.titleCleanup,
             hideTitles = root.obj("movies")?.strings("hide") ?: d.hideTitles,
         )
@@ -213,7 +216,7 @@ data class DisplayCategory(val name: String, val ids: Set<String>)
 
 object CategoryRules {
     /**
-     * Applies the config's category rules in this order: merge, hide, rename,
+     * Applies the config's category rules in this order: merge, hide, rename, clean-up,
      * then ordering (pinned first, the rest in provider order or A–Z).
      */
     fun apply(raw: List<Category>, config: AppConfig): List<DisplayCategory> {
@@ -230,9 +233,11 @@ object CategoryRules {
 
         val hide = NameMatcher(config.hide)
         val renames = config.rename.map { (from, to) -> NameMatcher(listOf(from)) to to }
+        val cleaner = TitleCleaner(config.categoryCleanup)
         for (c in remaining) {
             if (hide.matches(c.name)) continue
-            val name = renames.firstOrNull { it.first.matches(c.name) }?.second ?: c.name.trim()
+            // An explicit rename wins; otherwise the clean-up patterns tidy the provider's name.
+            val name = renames.firstOrNull { it.first.matches(c.name) }?.second ?: cleaner.clean(c.name.trim())
             result += DisplayCategory(name, setOf(c.id))
         }
 
