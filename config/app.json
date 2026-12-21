@@ -23,5 +23,5 @@
     "sort": "provider"
   },
 
-  "titleCleanup": []
+  "titleCleanup": ["\\[4K\\]", "^EN\\s*-\\s*", "\\(\\d{4}\\)$"]
 }
