@@ -6,10 +6,10 @@
 
   "accounts": [],
 
-  "playlists": ["hallmark-mysteries"],
+  "playlists": ["hallmark-mysteries", "top-80s-movies", "top-90s-movies"],
 
   "home": {
-    "rows": ["continue", "favorites", "recent", "playlist:hallmark-mysteries"],
+    "rows": ["continue", "favorites", "recent", "playlist:hallmark-mysteries", "playlist:top-80s-movies", "playlist:top-90s-movies"],
     "rowLimit": 30
   },
 

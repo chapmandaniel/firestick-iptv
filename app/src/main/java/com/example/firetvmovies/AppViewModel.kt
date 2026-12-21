@@ -249,18 +249,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rebuildHome()
             return
         }
+        // Playlists match against the provider's own titles, before clean-up removes the year.
+        val originalNames = rawMovies.associate { it.streamId to it.name }
         listsJob = viewModelScope.launch {
             lists = withContext(Dispatchers.Default) {
+                val keys = all.map { TitleMatcher.key(originalNames[it.streamId] ?: it.name) }
                 defs.map { def ->
                     val matcher = TitleMatcher(def.titles)
-                    val found = if (matcher.isEmpty) emptyList() else all.filter { matcher.matches(it.name) }
+                    val found = ArrayList<Pair<Movie, Int>>()
+                    if (!matcher.isEmpty) {
+                        all.forEachIndexed { i, movie ->
+                            val position = matcher.matchIndex(keys[i])
+                            if (position >= 0) found += movie to position
+                        }
+                    }
                     MovieList(
                         def.id, def.name,
                         when (def.sort.lowercase()) {
-                            "added" -> found.sortedByDescending { it.added }
+                            "added" -> found.sortedByDescending { it.first.added }
                             "provider" -> found
-                            else -> found.sortedBy { it.name.lowercase() }
-                        },
+                            "listed" -> found.sortedWith(compareBy({ it.second }, { it.first.name.lowercase() }))
+                            else -> found.sortedBy { it.first.name.lowercase() }
+                        }.map { it.first },
                     )
                 }
             }

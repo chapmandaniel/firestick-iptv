@@ -104,6 +104,59 @@ class ConfigTest {
     }
 
     @Test
+    fun filmEntriesMatchOnlyThatFilm() {
+        val m = TitleMatcher(listOf("Heat (1995)", "Big (1988)", "Total Recall (1990)", "The Thing (1982)", "Léon: The Professional (1994)",
+            "Raiders of the Lost Ark (1981)", "E.T. the Extra-Terrestrial (1982)", "Se7en (1995)", "Face/Off (1997)", "Thelma & Louise (1991)"))
+        for (title in listOf(
+            "Heat (1995)", "EN - Heat (1995) [4K]", "Heat 1995", "HEAT", "EN| Heat ⁴ᴷ (1995)",
+            "Big (1988)", "Total Recall (1990)", "Thing (1982)", "The Thing",
+            "Leon (1994)", "Leon: The Professional (1994)", "The Professional (1994)", "Léon (1995)",
+            "Indiana Jones and the Raiders of the Lost Ark (1981)",
+            "E.T. The Extra Terrestrial (1982)", "ET the Extra-Terrestrial (1982)",
+            "Se7en (1995)", "Face Off (1997)", "Thelma and Louise (1991)",
+        )) assertTrue(title, m.matches(title))
+        for (title in listOf(
+            "Dead Heat (1988)", "Heat (1986)", "The Heat (2013)", "Heat 2",
+            "Big Business (1988)", "The Big Blue (1988)", "Big Top Pee-wee (1988)", "Mr. Big (1988)",
+            "Total Recall (2012)", "The Thing (2011)", "The Professional (1981)", "Leon", "The Professional",
+            "Raiders of the Lost Ark: The Adaptation (2015)", "Seven Samurai (1954)",
+        )) assertTrue(title, !m.matches(title))
+    }
+
+    @Test
+    fun titleKeyFindsYearAndStripsTags() {
+        fun k(t: String) = TitleMatcher.key(t).let { it.core to it.year }
+        assertEquals("heat" to 1995, k("EN - Heat (1995) [4K]"))
+        assertEquals("heat" to 1995, k("Heat 1995 HD"))
+        assertEquals("blade runner 2049" to null, k("Blade Runner 2049"))    // not a plausible year, so it stays in the title
+        assertEquals("blade runner 2049" to 2017, k("Blade Runner 2049 (2017)"))
+        assertEquals("2001 a space odyssey" to 1968, k("2001: A Space Odyssey (1968)"))
+        assertEquals("1917" to null, k("1917"))
+        assertEquals("la confidential" to null, k("L.A. Confidential"))
+    }
+
+    @Test
+    fun decadePlaylistFilesAreValidAndFindTheirFilms() {
+        val eighties = ConfigParser.parseList("top-80s-movies", java.io.File("../config/lists/top-80s-movies.json").readText())
+        val nineties = ConfigParser.parseList("top-90s-movies", java.io.File("../config/lists/top-90s-movies.json").readText())
+        assertEquals("Top 80's Movies", eighties.name)
+        assertEquals("Top 90's Movies", nineties.name)
+        assertEquals("listed", eighties.sort)
+        val m80 = TitleMatcher(eighties.titles)
+        val m90 = TitleMatcher(nineties.titles)
+        for (t in listOf("Back to the Future (1985)", "Star Wars: Episode V - The Empire Strikes Back (1980)", "Aliens (1986)",
+            "The Naked Gun (1988)", "Rocky IV (1985)", "Batman (1989)", "EN - Die Hard (1988)")) assertTrue(t, m80.matches(t))
+        for (t in listOf("The Matrix (1999)", "Terminator 2 (1991)", "Pulp Fiction (1994)", "Seven (1995)",
+            "Naked Gun 2 1/2: The Smell of Fear (1991)", "Mission Impossible (1996)", "Titanic (1997)")) assertTrue(t, m90.matches(t))
+        for (t in listOf("Batman (2022)", "Alien (1979)", "Aliens vs Predator: Requiem (2007)", "Ghostbusters (2016)", "The Matrix Reloaded (2003)",
+            "Die Hard 2 (1990)", "Footloose (2011)")) assertTrue(t, !m80.matches(t))
+        for (t in listOf("Titanic (1953)", "Scream (2022)", "Jumanji: Welcome to the Jungle (2017)", "Aladdin (2019)", "The Lion King (2019)",
+            "Mulan (2020)", "Total Recall (2012)")) assertTrue(t, !m90.matches(t))
+        // Listed order is by year, so the first matches are the 1980 and 1990 films.
+        assertTrue(m80.matchIndex(TitleMatcher.key("The Shining (1980)")) < m80.matchIndex(TitleMatcher.key("Batman (1989)")))
+    }
+
+    @Test
     fun parsesMovieTitleHideList() {
         assertEquals(listOf("*4K*"), ConfigParser.parse("""{"movies": {"hide": ["*4K*"]}}""").hideTitles)
     }

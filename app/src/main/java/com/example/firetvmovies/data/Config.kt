@@ -164,50 +164,135 @@ class NameMatcher(patterns: List<String>) {
 /** A curated playlist as written in its file: a name and the titles that belong to it. */
 data class MovieListDef(val id: String, val name: String, val titles: List<String>, val sort: String = "title")
 
+/** A provider's movie title boiled down for matching: its words, its bare title, and its year if it shows one. */
+class TitleKey(val words: String, val core: String, val year: Int?)
+
 /**
- * Decides whether a movie title belongs to a curated playlist.
+ * Decides whether a movie title belongs to a curated playlist. Entries come in two kinds.
  *
- * An entry matches when the title contains it as whole words, so "Aurora Teagarden" matches
- * "EN - Aurora Teagarden Mysteries: A Bone to Pick (2015)". Case, punctuation and look-alike
- * characters are ignored. `*` inside an entry stands for any text.
+ * A series entry has no year, such as "Aurora Teagarden". It matches when the title contains it
+ * as whole words, so it also matches "EN - Aurora Teagarden Mysteries: A Bone to Pick (2015)".
+ * `*` inside it stands for any text.
+ *
+ * A single-film entry ends with a year, such as "Heat (1995)". It matches only that film: the
+ * provider's title, with tags and language prefixes removed, has to be the same title, and if
+ * the provider shows a year it has to be within one year of the entry's. That keeps "Heat"
+ * from matching "Dead Heat" and the 1990 "Total Recall" from matching the 2012 remake.
+ *
+ * Case, punctuation, accents and look-alike characters are ignored throughout.
  */
 class TitleMatcher(entries: List<String>) {
-    private val plain = ArrayList<String>()
-    private val wild = ArrayList<Regex>()
+    private class Exact(val index: Int, val year: Int, val full: String)
+
+    private val plain = ArrayList<Pair<String, Int>>()
+    private val wild = ArrayList<Pair<Regex, Int>>()
+    private val exactByTitle = HashMap<String, MutableList<Exact>>()
+    /** Shorter forms of a film's title ("Leon" for "Leon: The Professional"); used only when the year agrees. */
+    private val exactByPart = HashMap<String, MutableList<Exact>>()
+    private val exactLong = ArrayList<Exact>()
 
     init {
-        for (entry in entries) {
+        entries.forEachIndexed { index, entry ->
+            val film = filmEntry.matchEntire(entry.trim())
+            if (film != null) {
+                val title = film.groupValues[1]
+                val exact = Exact(index, film.groupValues[2].toInt(), bare(normalize(title, keepStars = false)))
+                if (exact.full.isEmpty()) return@forEachIndexed
+                exactByTitle.getOrPut(exact.full) { ArrayList() } += exact
+                if (' ' in exact.full) exactLong += exact
+                for (part in title.split(subtitleBreak)) {
+                    val p = bare(normalize(part, keepStars = false))
+                    if (p.length >= 4 && p != exact.full) exactByPart.getOrPut(p) { ArrayList() } += exact
+                }
+                return@forEachIndexed
+            }
             val e = normalize(entry, keepStars = true)
-            if (e.isBlank() || e.all { it == '*' || it == ' ' }) continue
-            if ('*' !in e) plain += " $e "
+            if (e.isBlank() || e.all { it == '*' || it == ' ' }) return@forEachIndexed
+            if ('*' !in e) plain += " $e " to index
             else {
                 val parts = e.split('*').map { it.trim() }
                 val body = parts.filter { it.isNotEmpty() }.joinToString(".*") { Regex.escape(it) }
                 val start = if (parts.first().isEmpty()) "" else " "
                 val end = if (parts.last().isEmpty()) "" else " "
-                wild += Regex(start + body + end)
+                wild += Regex(start + body + end) to index
             }
         }
     }
 
-    val isEmpty: Boolean get() = plain.isEmpty() && wild.isEmpty()
+    val isEmpty: Boolean get() = plain.isEmpty() && wild.isEmpty() && exactByTitle.isEmpty()
 
-    fun matches(title: String): Boolean {
-        val t = " " + normalize(title, keepStars = false) + " "
-        return plain.any { it in t } || wild.any { it.containsMatchIn(t) }
+    fun matches(title: String): Boolean = matchIndex(key(title)) >= 0
+
+    /** The position in the playlist of the first entry this title matches, or -1. */
+    fun matchIndex(key: TitleKey): Int {
+        var best = Int.MAX_VALUE
+        fun yearFits(e: Exact) = key.year == null || kotlin.math.abs(key.year - e.year) <= 1
+
+        exactByTitle[key.core]?.forEach { if (yearFits(it) && it.index < best) best = it.index }
+        if (key.year != null) {
+            exactByPart[key.core]?.forEach { if (yearFits(it) && it.index < best) best = it.index }
+            // "Indiana Jones and the Raiders of the Lost Ark" for "Raiders of the Lost Ark".
+            for (e in exactLong) {
+                if (e.index < best && yearFits(e) && key.core.endsWith(" " + e.full)) best = e.index
+            }
+        }
+        if (plain.isNotEmpty() || wild.isNotEmpty()) {
+            val t = " " + key.words + " "
+            for ((text, index) in plain) if (index < best && text in t) best = index
+            for ((regex, index) in wild) if (index < best && regex.containsMatchIn(t)) best = index
+        }
+        return if (best == Int.MAX_VALUE) -1 else best
     }
 
     companion object {
+        private val filmEntry = Regex("^(.*\\S)\\s*\\(((?:19|20)\\d{2})\\)$")
+        private val subtitleBreak = Regex(":\\s+|\\s+-\\s+")
         private val apostrophes = Regex("['’`]")
+        private val accents = Regex("\\p{M}+")
+        private val acronymDot = Regex("(?<![\\p{L}\\p{N}])(\\p{L})\\.")
         private val notWord = Regex("[^\\p{L}\\p{N}]+")
         private val notWordOrStar = Regex("[^\\p{L}\\p{N}*]+")
+        private val yearInBrackets = Regex("\\(((?:19|20)\\d{2})\\)")
+        private val bracketed = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
+        private val languagePrefix = Regex("^\\s*[A-Z]{2,3}\\s*[-|:•]\\s*")
+        private val leadingArticle = Regex("^(the|a|an) ")
+        private val tags = setOf(
+            "4k", "8k", "uhd", "fhd", "hd", "sd", "hdr", "hevc", "h264", "h265", "x264", "x265",
+            "2160p", "1080p", "720p", "480p", "multi", "dual", "sub", "subs", "dubbed", "bluray", "remastered",
+        )
 
-        fun normalize(text: String, keepStars: Boolean): String =
-            NameMatcher.plainText(text).lowercase()
+        fun normalize(text: String, keepStars: Boolean): String {
+            // "2½" would otherwise run together as "21/2".
+            val plainText = NameMatcher.plainText(text.replace("½", " 1/2"))
+            return java.text.Normalizer.normalize(plainText, java.text.Normalizer.Form.NFD)
+                .replace(accents, "")
+                .lowercase()
                 .replace(apostrophes, "")
+                .replace(acronymDot, "$1")
                 .replace("&", " and ")
                 .replace(if (keepStars) notWordOrStar else notWord, " ")
                 .trim()
+        }
+
+        private fun bare(normalized: String): String = normalized.replace(leadingArticle, "")
+
+        /** Works out a provider title's words, bare title and year once, so several playlists can share it. */
+        fun key(title: String): TitleKey {
+            val words = normalize(title, keepStars = false)
+            var year = yearInBrackets.findAll(title).lastOrNull()?.groupValues?.get(1)?.toInt()
+            val stripped = NameMatcher.plainText(title).replace(bracketed, " ").replace(languagePrefix, "")
+            val tokens = normalize(stripped, keepStars = false).split(' ').filter { it.isNotEmpty() }.toMutableList()
+            while (tokens.size > 1 && tokens.last() in tags) tokens.removeAt(tokens.size - 1)
+            if (year == null && tokens.size > 1) {
+                val last = tokens.last().toIntOrNull()
+                if (last != null && tokens.last().length == 4 && last in 1900..2035) {
+                    year = last
+                    tokens.removeAt(tokens.size - 1)
+                }
+            }
+            while (tokens.size > 1 && tokens.last() in tags) tokens.removeAt(tokens.size - 1)
+            return TitleKey(words, bare(tokens.joinToString(" ")), year)
+        }
     }
 }
 

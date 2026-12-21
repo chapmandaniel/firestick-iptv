@@ -48,9 +48,9 @@ A playlist file looks like this:
   "name": "Christmas",
   "sort": "title",
   "titles": [
-    "Home Alone",
-    "Die Hard",
-    "The Santa Clause*",
+    "Home Alone (1990)",
+    "Die Hard (1988)",
+    "The Santa Clause",
     "*Grinch*"
   ]
 }
@@ -60,17 +60,25 @@ A playlist file looks like this:
 |---|---|
 | `name` | Name shown in the app |
 | `titles` | What belongs in the playlist (see below) |
-| `sort` | `"title"` (A–Z, the default), `"added"` (newest first) or `"provider"` |
+| `sort` | `"title"` (A–Z, the default), `"listed"` (the order of the entries in the file), `"added"` (newest first) or `"provider"` |
 
-A movie is in the playlist when its title contains one of the entries as whole
-words. Case, punctuation and tags around the title don't matter, so
-`"Aurora Teagarden"` matches `EN - Aurora Teagarden Mysteries: A Bone to Pick (2015)`.
-That makes one entry enough for a whole film series. `*` stands for any text:
-`"Garage Sale Myster*"` covers both "Mystery" and "Mysteries".
+There are two kinds of entry.
 
-Because matching is by words in the title, a short entry can pull in unrelated
-movies: `"Jane Doe"` would also match "The Autopsy of Jane Doe". Use the full
-title when a name is that common.
+**A single film** ends with its year: `"Heat (1995)"`. It matches only that
+film. The provider's title, minus tags and language prefixes, has to be that
+title, and if the provider shows a year it has to be within one year of yours.
+So `"Heat (1995)"` finds `EN - Heat (1995) [4K]` but not "Dead Heat" or "The
+Heat (2013)", and `"Total Recall (1990)"` skips the 2012 remake. Where a film
+goes by more than one name, list each: `"Se7en (1995)"` and `"Seven (1995)"`.
+
+**A series** has no year: `"Aurora Teagarden"`. It matches every title that
+contains those words, so one entry covers a whole film series, such as
+`EN - Aurora Teagarden Mysteries: A Bone to Pick (2015)`. `*` stands for any
+text: `"Garage Sale Myster*"` covers both "Mystery" and "Mysteries". A short
+series entry can pull in unrelated movies (`"Jane Doe"` would also match "The
+Autopsy of Jane Doe"), so use single-film entries when a name is that common.
+
+Case, punctuation, accents and look-alike characters never matter.
 
 Only movies your provider actually has can appear, and movies hidden by the
 category or title rules stay hidden. To add a playlist: create the file in
