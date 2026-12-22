@@ -19,7 +19,7 @@
       "CN -*", "PH -*", "JP -*", "*ا*", "*ل*", "*ي*", "*و*", "*م*", "MT -*", "RO -*", "*ARABIA*", "CA* FR*"],
     "cleanup": ["^VOD\\W*((FR|EN)\\b\\W*)?", "\\bMULTI\\W*LANG\\w*\\W*", "^EN\\s*-\\s*"],
     "rename": {},
-    "merge": [],
+    "merge": [{ "name": "Reality TV", "from": ["*REALITY*", "*UNSCRIPTED*"] }],
     "pin": [],
     "sort": "provider"
   },
