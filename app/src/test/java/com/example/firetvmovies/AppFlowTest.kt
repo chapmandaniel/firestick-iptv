@@ -105,7 +105,8 @@ class AppFlowTest {
                 val body = when (url.queryParameter("action")) {
                     null -> """{"user_info":{"auth":1,"status":"Active"}}"""
                     "get_vod_categories" -> """[{"category_id":"1","category_name":"Action"},
-                        {"category_id":"2","category_name":"Comedy"},{"category_id":"3","category_name":"Adult Stuff"}]"""
+                        {"category_id":"2","category_name":"Comedy"},{"category_id":"3","category_name":"Adult Stuff"},
+                        {"category_id":"4","category_name":"Action UHD"}]"""
                     "get_vod_streams" -> (1..3).flatMap { cat ->
                         val prefix = listOf("Action Film", "Funny Film", "Hidden Film")[cat - 1]
                         (1..14).map { i ->
@@ -113,7 +114,11 @@ class AppFlowTest {
                             """{"stream_id":$id,"name":"$prefix $i [4K]","stream_icon":"$base/img/${cat * 3 + i}.png","rating":"7.$i",
                                "container_extension":"mkv","category_id":"$cat","added":"${1700000000 + cat * 1000 + i}"}"""
                         }
-                    }.joinToString(",", "[", "]")
+                    }.plus((2..3).map { i ->
+                        // Second copies of two action films, in another category and named differently.
+                        """{"stream_id":${400 + i},"name":"EN - Action Film $i (4K)","stream_icon":"$base/img/${3 + i}.png",
+                           "container_extension":"mp4","category_id":"4","added":"1600000000"}"""
+                    }).joinToString(",", "[", "]")
                     "get_vod_info" -> """{"info":{"plot":"A test plot about a daring rescue.","genre":"Action","cast":"Ann Actor, Bob Player",
                         "director":"Dee Rector","releasedate":"2021-05-01","duration":"01:52:00","rating":"7.1",
                         "backdrop_path":["$base/img/backdrop/3.png"]},"movie_data":{"container_extension":"mkv"}}"""
@@ -221,6 +226,16 @@ class AppFlowTest {
             pause()
             compose.onRoot().captureRoboImage("build/screens/6b-playlist.png")
 
+            // Both copies of Action Film 2 show as one poster; its page lists them.
+            click("Action Film 2")
+            waitFor("2 versions")
+            compose.onNodeWithText("EN - Action Film 2 (4K)").assertIsDisplayed()
+            compose.onNodeWithText("Action UHD").assertIsDisplayed()
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/6c-versions.png")
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
+            waitFor("6 movies")
+
             // The account from the config file is listed and still needs its password.
             click("Accounts")
             waitFor("Second Box")
@@ -238,7 +253,8 @@ class AppFlowTest {
             click("Settings")
             waitFor("Config file")
             compose.onNodeWithText("Loaded from GitHub at", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("25 movies in 2 categories", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("25 movies in 3 categories", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("2 extra copies are grouped under their movie.").assertIsDisplayed()
             compose.onNodeWithText("Hidden by the config: 1 categories, 17 movies.").assertIsDisplayed()
             compose.onRoot().captureRoboImage("build/screens/8-settings.png")
         }

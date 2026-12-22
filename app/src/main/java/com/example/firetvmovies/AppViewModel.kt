@@ -25,6 +25,7 @@ import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.data.Progress
 import com.example.firetvmovies.data.TitleCleaner
 import com.example.firetvmovies.data.TitleMatcher
+import com.example.firetvmovies.data.VersionGroups
 import com.example.firetvmovies.data.XtreamClient
 import com.example.firetvmovies.data.XtreamUrls
 import kotlinx.coroutines.CancellationException
@@ -58,6 +59,9 @@ sealed interface Section {
 }
 
 data class HomeRow(val id: String, val title: String, val movies: List<Movie>)
+
+/** One of the provider's copies of a film, with what tells it apart from the others. */
+data class Version(val movie: Movie, val originalName: String, val category: String)
 
 /** A curated playlist with the movies from the current catalogue that belong to it. */
 data class MovieList(val id: String, val name: String, val movies: List<Movie>)
@@ -145,6 +149,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var rawCategories: List<Category> = emptyList()
     private var rawMovies: List<Movie> = emptyList()
     private var byId: Map<Int, Movie> = emptyMap()
+    /** Which film each catalogue entry is a copy of, and how well it suits being the one shown. */
+    private var groupOf: Map<Int, String> = emptyMap()
+    private var groupMembers: Map<String, List<Movie>> = emptyMap()
+    private var rankOf: Map<Int, Int> = emptyMap()
+    private var originalNames: Map<Int, String> = emptyMap()
+    /** The film whose page is open; playing another copy of it must come back to the same page. */
+    private var detailsMovie: Movie? = null
+    /** How many films the catalogue holds once copies are counted once. */
+    var filmCount by mutableStateOf(0)
+        private set
     private val categoryMovies = HashMap<String, List<Movie>>()
     private var library: Library? = null
     private var catalogJob: Job? = null
@@ -250,7 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // Playlists match against the provider's own titles, before clean-up removes the year.
-        val originalNames = rawMovies.associate { it.streamId to it.name }
+        val originalNames = originalNames
         listsJob = viewModelScope.launch {
             lists = withContext(Dispatchers.Default) {
                 val keys = all.map { TitleMatcher.key(originalNames[it.streamId] ?: it.name) }
@@ -270,7 +284,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             "provider" -> found
                             "listed" -> found.sortedWith(compareBy({ it.second }, { it.first.name.lowercase() }))
                             else -> found.sortedBy { it.first.name.lowercase() }
-                        }.map { it.first },
+                        }.map { it.first }.let { collapse(it) },
                     )
                 }
             }
@@ -469,6 +483,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         movies = cleaned
         byId = cleaned.associateBy { it.streamId }
         categories = shown.filter { c -> c.ids.any { it in used } }
+        originalNames = rawMovies.associate { it.streamId to it.name }
+        if (config.groupVersions) {
+            val keys = VersionGroups.keys(cleaned.map { originalNames[it.streamId] ?: it.name })
+            groupOf = cleaned.indices.associate { cleaned[it].streamId to keys[it] }
+            val prefer = config.preferVersions.map { NameMatcher(listOf(it)) }
+            val categoryNames = rawCategories.associate { it.id to it.name }
+            rankOf = if (prefer.isEmpty()) emptyMap() else cleaned.associate { m ->
+                val name = originalNames[m.streamId] ?: m.name
+                val category = categoryNames[m.categoryId] ?: ""
+                val at = prefer.indexOfFirst { it.matches(name) || it.matches(category) }
+                m.streamId to (if (at < 0) prefer.size else at)
+            }
+            groupMembers = cleaned.groupBy { groupOf.getValue(it.streamId) }
+                .mapValues { (_, copies) -> copies.sortedBy { rankOf[it.streamId] ?: 0 } }
+            filmCount = groupMembers.size
+        } else {
+            groupOf = emptyMap()
+            groupMembers = emptyMap()
+            rankOf = emptyMap()
+            filmCount = cleaned.size
+        }
         hiddenCategoryCount = hiddenIds.size
         hiddenMovieCount = rawMovies.size - cleaned.size
         categoryMovies.clear()
@@ -482,10 +517,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun moviesIn(categoryName: String): List<Movie> = categoryMovies.getOrPut(categoryName) {
         val ids = categories.firstOrNull { it.name == categoryName }?.ids ?: return@getOrPut emptyList()
-        movies.filter { it.categoryId in ids }
+        collapse(movies.filter { it.categoryId in ids })
     }
 
-    fun favoriteMovies(): List<Movie> = favorites.mapNotNull { byId[it] }
+    fun favoriteMovies(): List<Movie> = collapse(favorites.mapNotNull { byId[it] })
+
+    /**
+     * Keeps one entry per film, at the place its first copy held in the list. Of the copies in
+     * the list, the one the config prefers stands for the film.
+     */
+    private fun collapse(list: List<Movie>): List<Movie> {
+        if (groupOf.isEmpty()) return list
+        val best = LinkedHashMap<String, Movie>()
+        for (m in list) {
+            val group = groupOf[m.streamId] ?: "#${m.streamId}"
+            val held = best[group]
+            if (held == null || (rankOf[m.streamId] ?: 0) < (rankOf[held.streamId] ?: 0)) best[group] = m
+        }
+        return if (best.size == list.size) list else best.values.toList()
+    }
+
+    /** Every copy of this film in the catalogue, the preferred ones first. */
+    private fun copies(movie: Movie): List<Movie> =
+        groupOf[movie.streamId]?.let { groupMembers[it] } ?: listOf(movie)
+
+    /** The copies of a film to choose from on its page. */
+    fun versions(movie: Movie): List<Version> {
+        val names = categories.flatMap { c -> c.ids.map { it to c.name } }.toMap()
+        return copies(movie).map { Version(it, originalNames[it.streamId] ?: it.name, names[it.categoryId] ?: "") }
+    }
+
+    fun isFavorite(movie: Movie): Boolean = copies(movie).any { it.streamId in favorites }
+
+    fun isWatched(movie: Movie): Boolean = copies(movie).any { it.streamId in watched }
+
+    /** The copy of this film that was being watched most recently, if any. */
+    fun inProgress(movie: Movie): Movie? =
+        copies(movie).filter { it.streamId in progress }.maxByOrNull { progress.getValue(it.streamId).updatedAt }
+
+    fun progressOf(movie: Movie): Progress? = inProgress(movie)?.let { progress[it.streamId] }
 
     private fun rebuildHome() {
         val limit = config.rowLimit
@@ -495,13 +565,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val row = when {
                 key.equals("continue", true) -> HomeRow(
                     "continue", "Continue Watching",
-                    progress.entries.sortedByDescending { it.value.updatedAt }.mapNotNull { byId[it.key] }.take(limit),
+                    collapse(progress.entries.sortedByDescending { it.value.updatedAt }.mapNotNull { byId[it.key] }).take(limit),
                 )
                 key.equals("favorites", true) || key.equals("favourites", true) ->
                     HomeRow("favorites", "Favourites", favoriteMovies().take(limit))
                 key.equals("recent", true) -> HomeRow(
                     "recent", "Recently Added",
-                    if (movies.any { it.added > 0 }) movies.sortedByDescending { it.added }.take(limit) else emptyList(),
+                    if (movies.any { it.added > 0 }) collapse(movies.sortedByDescending { it.added }.take(limit * 4)).take(limit) else emptyList(),
                 )
                 key.startsWith("playlist:", true) -> {
                     val wanted = ConfigParser.listId(key.substringAfter(':'))
@@ -533,6 +603,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastOpenedKey = "$rowId:${movie.streamId}"
         details = null
         detailsBusy = true
+        detailsMovie = movie
         screen = Screen.Details(movie)
         detailsJob?.cancel()
         detailsJob = viewModelScope.launch {
@@ -549,14 +620,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun play(movie: Movie, fromStart: Boolean = false) {
         val c = credentials() ?: return
-        val ext = details?.extension ?: movie.extension
+        // The details on screen describe the copy that was opened; another copy has its own file type.
+        val ext = details?.extension?.takeIf { movie.streamId == detailsMovie?.streamId } ?: movie.extension
         val startAt = if (fromStart) 0L else savedPosition(movie.streamId)
         screen = Screen.Player(movie, XtreamUrls.movieStream(c, movie.streamId, ext), startAt)
     }
 
     /** Returns true if the back press was handled inside the app. */
     fun back(): Boolean = when (val s = screen) {
-        is Screen.Player -> { screen = Screen.Details(s.movie); true }
+        is Screen.Player -> { screen = Screen.Details(detailsMovie ?: s.movie); true }
         is Screen.Details -> { screen = Screen.Main; true }
         is Screen.Password -> { screen = Screen.Main; true }
         Screen.Login -> if (playlists.isNotEmpty()) { screen = Screen.Main; true } else false
@@ -567,17 +639,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFavorite(movie: Movie) {
         val id = movie.streamId
-        // Newest favourite first.
-        favorites = if (id in favorites) favorites - id else linkedSetOf(id).apply { addAll(favorites) }
+        // A favourite is the film, whichever copy was marked. Newest favourite first.
+        favorites = if (isFavorite(movie)) favorites - copies(movie).mapTo(HashSet()) { it.streamId }
+        else linkedSetOf(id).apply { addAll(favorites) }
         library?.saveFavorites(favorites)
         rebuildHome()
     }
 
     fun toggleWatched(movie: Movie) {
-        val id = movie.streamId
-        watched = if (id in watched) watched - id else watched + id
+        val ids = copies(movie).map { it.streamId }
+        if (isWatched(movie)) watched = watched - ids.toSet()
+        else {
+            watched = watched + movie.streamId
+            ids.forEach { clearProgress(it) }
+        }
         library?.saveWatched(watched)
-        if (id in watched) clearProgress(id)
     }
 
     fun savedPosition(streamId: Int): Long = progress[streamId]?.position ?: 0L
@@ -626,10 +702,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch {
             if (!immediate) delay(250) // wait for typing to pause
             searchResults = withContext(Dispatchers.Default) {
-                all.asSequence().filter { m ->
+                collapse(all.filter { m ->
                     val name = m.name.lowercase()
                     words.all { it in name }
-                }.take(120).toList()
+                }).take(120)
             }
         }
     }

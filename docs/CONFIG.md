@@ -166,6 +166,36 @@ in. The patterns work the same way as for categories. Settings shows how many
 categories and movies the config is currently hiding, which is the quickest way
 to check that a new rule matched something.
 
+## Copies of the same movie
+
+Providers often carry a film several times: in HD and 4K, in different
+categories, with different prefixes. From version 0.7 the app shows each film
+**once** everywhere (categories, rows, playlists, search, favourites). Opening
+it lists every copy under "versions", each with the provider's own name and its
+category, so you can pick the one to play.
+
+Two entries count as the same film when their titles agree once language and
+quality prefixes (`EN - `, `4K - `), bracketed tags (`[4K]`, `(MULTI)`) and
+quality words (`HD`, `HEVC`, `1080p`) are removed, and their years agree. A
+copy that shows no year joins the film of that name if the catalogue has only
+one; if there are two (an original and a remake) it stays separate.
+
+Favourites, "watched" and Continue Watching belong to the film, whichever copy
+you used. Copies in hidden categories are not listed.
+
+```json
+"movies": {
+  "groupVersions": true,
+  "preferVersions": ["*4K*", "EN -*"]
+}
+```
+
+- `groupVersions`: `false` goes back to showing every copy separately.
+- `preferVersions`: which copy the main Play button and the poster use, best
+  first. Each pattern is matched against the copy's original title and its
+  original category name. Leave it out and the first copy in the provider's
+  order is used.
+
 ## Title clean-up
 
 ```json

@@ -34,6 +34,10 @@ data class AppConfig(
     val titleCleanup: List<String> = emptyList(),
     /** Movies whose title matches any of these are hidden everywhere. */
     val hideTitles: List<String> = emptyList(),
+    /** Show a film once however many copies the provider has; the copies are listed on its page. */
+    val groupVersions: Boolean = true,
+    /** Which copy stands for the film: name patterns matched against its title and category, best first. */
+    val preferVersions: List<String> = emptyList(),
 )
 
 class ConfigException(message: String) : Exception(message)
@@ -84,6 +88,9 @@ object ConfigParser {
             categoryCleanup = cats?.strings("cleanup") ?: d.categoryCleanup,
             titleCleanup = root.strings("titleCleanup") ?: d.titleCleanup,
             hideTitles = root.obj("movies")?.strings("hide") ?: d.hideTitles,
+            groupVersions = (root.obj("movies")?.get("groupVersions") as? JsonPrimitive)
+                ?.content?.toBooleanStrictOrNull() ?: d.groupVersions,
+            preferVersions = root.obj("movies")?.strings("preferVersions") ?: d.preferVersions,
         )
     }
 
@@ -254,7 +261,8 @@ class TitleMatcher(entries: List<String>) {
         private val notWordOrStar = Regex("[^\\p{L}\\p{N}*]+")
         private val yearInBrackets = Regex("\\(((?:19|20)\\d{2})\\)")
         private val bracketed = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
-        private val languagePrefix = Regex("^\\s*[A-Z]{2,3}\\s*[-|:•]\\s*")
+        // "EN - ", "4K | ", and both in a row.
+        private val languagePrefix = Regex("^\\s*(?:(?:[A-Z]{2,3}|[48]K|3D)\\s*[-|:•]\\s*)+")
         private val leadingArticle = Regex("^(the|a|an) ")
         private val tags = setOf(
             "4k", "8k", "uhd", "fhd", "hd", "sd", "hdr", "hevc", "h264", "h265", "x264", "x265",
@@ -292,6 +300,27 @@ class TitleMatcher(entries: List<String>) {
             }
             while (tokens.size > 1 && tokens.last() in tags) tokens.removeAt(tokens.size - 1)
             return TitleKey(words, bare(tokens.joinToString(" ")), year)
+        }
+    }
+}
+
+/**
+ * Works out which catalogue entries are copies of the same film. Two entries are the same film
+ * when their titles agree once language prefixes, bracketed tags and quality words are removed,
+ * and their years agree. An entry that shows no year joins the film of that title when the
+ * catalogue has exactly one year for it; with two (an original and a remake) it stays apart.
+ */
+object VersionGroups {
+    /** One key per title, in the same order; equal keys mean the same film. */
+    fun keys(titles: List<String>): List<String> {
+        val parsed = titles.map { TitleMatcher.key(it) }
+        val years = HashMap<String, MutableSet<Int>>()
+        for (k in parsed) if (k.year != null) years.getOrPut(k.core) { HashSet() } += k.year
+        return parsed.mapIndexed { i, k ->
+            // A title with nothing left after stripping can't be compared, so it stays on its own.
+            if (k.core.isBlank()) return@mapIndexed "#$i"
+            val year = k.year ?: years[k.core]?.singleOrNull()
+            "${k.core}|${year ?: ""}"
         }
     }
 }

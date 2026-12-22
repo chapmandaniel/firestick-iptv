@@ -267,4 +267,33 @@ class ConfigTest {
         XtreamParser.writeMovies(movies, out)
         assertEquals(movies, XtreamParser.parseMovies(out.toString()))
     }
+
+    @Test
+    fun `copies of a film share a key whatever their prefix, tags or quality`() {
+        val keys = VersionGroups.keys(listOf(
+            "Heat (1995)", "EN - Heat (1995) [4K]", "4K - Heat 1995", "EN - 4K - Heat (1995) HEVC", "Heat",
+            "Dead Heat (1988)", "Heat (1986)",
+            "Total Recall (1990)", "Total Recall (2012)", "Total Recall",
+            "The Matrix", "Matrix [1080p]",
+        ))
+        assertEquals(1, keys.subList(0, 4).toSet().size)
+        // "Heat" with no year can't be placed: the catalogue has a 1995 and a 1986 film of that name.
+        assertEquals(4, keys.subList(0, 7).toSet().size)
+        assertEquals(3, keys.subList(7, 10).toSet().size)
+        assertEquals(keys[10], keys[11])
+    }
+
+    @Test
+    fun `a title with no year joins the only film of that name`() {
+        val keys = VersionGroups.keys(listOf("Gladiator (2000)", "FR - Gladiator", "Gladiator 4K"))
+        assertEquals(1, keys.toSet().size)
+    }
+
+    @Test
+    fun `grouping settings are read from the config`() {
+        assertTrue(ConfigParser.parse("{}").groupVersions)
+        val c = ConfigParser.parse("""{"movies": {"groupVersions": false, "preferVersions": ["*4K*", "EN -*"]}}""")
+        assertEquals(false, c.groupVersions)
+        assertEquals(listOf("*4K*", "EN -*"), c.preferVersions)
+    }
 }

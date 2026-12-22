@@ -248,7 +248,7 @@ private fun MovieGrid(vm: AppViewModel, rowId: String, movies: List<Movie>, last
 @Composable
 private fun Poster(vm: AppViewModel, movie: Movie, rowId: String, lastOpened: FocusRequester, modifier: Modifier = Modifier) {
     val isLastOpened = vm.lastOpenedKey == "$rowId:${movie.streamId}"
-    val progress = vm.progress[movie.streamId]
+    val progress = vm.progressOf(movie)
     Column(if (isLastOpened) modifier.focusRequester(lastOpened) else modifier) {
         Card(
             onClick = { vm.openDetails(movie, rowId) },
@@ -268,8 +268,8 @@ private fun Poster(vm: AppViewModel, movie: Movie, rowId: String, lastOpened: Fo
                     )
                 }
                 val badge = when {
-                    movie.streamId in vm.watched -> "✓"
-                    movie.streamId in vm.favorites -> "♥"
+                    vm.isWatched(movie) -> "✓"
+                    vm.isFavorite(movie) -> "♥"
                     else -> null
                 }
                 if (badge != null) {
@@ -307,7 +307,7 @@ private fun SearchSection(vm: AppViewModel, lastOpened: FocusRequester) {
                 field = it
                 if (it.text != vm.query) vm.search(it.text)
             },
-            label = { androidx.compose.material3.Text("Search ${vm.movies.size} movies") },
+            label = { androidx.compose.material3.Text("Search ${vm.filmCount} movies") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
             colors = OutlinedTextFieldDefaults.colors(
@@ -413,7 +413,10 @@ private fun SettingsSection(vm: AppViewModel) {
             val updated = if (vm.catalogUpdatedAt > 0) {
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(vm.catalogUpdatedAt))
             } else "never"
-            Text("${vm.movies.size} movies in ${vm.categories.size} categories. Last updated: $updated.", color = Dim)
+            Text("${vm.filmCount} movies in ${vm.categories.size} categories. Last updated: $updated.", color = Dim)
+            if (vm.filmCount < vm.movies.size) {
+                Text("${vm.movies.size - vm.filmCount} extra copies are grouped under their movie.", color = Dim)
+            }
             Text(
                 "Hidden by the config: ${vm.hiddenCategoryCount} categories, ${vm.hiddenMovieCount} movies.",
                 color = Dim,

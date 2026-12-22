@@ -182,6 +182,14 @@ def check_config():
         if p.strip("* ") == "":
             err("categories.hide: a pattern of only \"*\" would hide every category")
 
+    if isinstance(movies, dict):
+        for key in movies:
+            if key not in {"hide", "groupVersions", "preferVersions"}:
+                warn(f"movies: \"{key}\" is not a setting the app knows; it will be ignored")
+        if "groupVersions" in movies and not isinstance(movies["groupVersions"], bool):
+            err("movies.groupVersions: must be true or false, without quotes")
+        strings(movies.get("preferVersions"), "movies.preferVersions")
+
     check_regexes(strings(cfg.get("titleCleanup"), "titleCleanup"), "titleCleanup")
     return playlist_ids
 

@@ -59,6 +59,9 @@ that does what was asked and keep the user's other entries, order and layout.
   `category:<display name>`; `home.rowLimit`.
 - `movies.hide`: name patterns for individual titles. `titleCleanup`: regexes
   deleted from movie titles.
+- `movies.groupVersions` (default `true`: copies of a film show as one poster, with
+  the copies listed on its page) and `movies.preferVersions` (name patterns, best
+  first, for which copy is played by default).
 - `appTitle`, `accentColor` (`#RRGGBB`), `posterColumns` (3 to 9),
   `catalogRefreshHours`.
 - `playlists`: the playlist file names (without `.json`) the app shows.

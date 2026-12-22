@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -36,7 +39,10 @@ import com.example.firetvmovies.data.Movie
 fun DetailsScreen(vm: AppViewModel, movie: Movie) {
     val details = vm.details
     val play = remember { FocusRequester() }
-    val resumeAt = remember(movie.streamId) { vm.savedPosition(movie.streamId) }
+    // Resume whichever copy of the film was being watched.
+    val main = remember(movie.streamId) { vm.inProgress(movie) ?: movie }
+    val resumeAt = remember(movie.streamId) { vm.savedPosition(main.streamId) }
+    val versions = remember(movie.streamId) { vm.versions(movie) }
 
     LaunchedEffect(Unit) { runCatching { play.requestFocus() } }
 
@@ -80,20 +86,45 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
             details?.director?.let { Credit("Director", it) }
             Spacer(Modifier.height(24.dp))
 
-            val isFavorite = movie.streamId in vm.favorites
-            val isWatched = movie.streamId in vm.watched
+            val isFavorite = vm.isFavorite(movie)
+            val isWatched = vm.isWatched(movie)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { vm.play(movie) }, modifier = Modifier.focusRequester(play)) {
+                Button(onClick = { vm.play(main) }, modifier = Modifier.focusRequester(play)) {
                     Text(if (resumeAt > 0) "Resume from ${formatTime(resumeAt)}" else "Play")
                 }
                 if (resumeAt > 0) {
-                    OutlinedButton(onClick = { vm.play(movie, fromStart = true) }) { Text("Start over") }
+                    OutlinedButton(onClick = { vm.play(main, fromStart = true) }) { Text("Start over") }
                 }
                 OutlinedButton(onClick = { vm.toggleFavorite(movie) }) {
                     Text(if (isFavorite) "♥ In favourites" else "♡ Favourite")
                 }
                 OutlinedButton(onClick = { vm.toggleWatched(movie) }) {
                     Text(if (isWatched) "✓ Watched" else "Mark watched")
+                }
+            }
+
+            if (versions.size > 1) {
+                Spacer(Modifier.height(20.dp))
+                Text("${versions.size} versions", style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.8f))
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(versions, key = { it.movie.streamId }) { v ->
+                        OutlinedButton(onClick = { vm.play(v.movie) }) {
+                            Column(Modifier.widthIn(max = 260.dp)) {
+                                Text(v.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val at = vm.savedPosition(v.movie.streamId)
+                                val note = listOfNotNull(
+                                    v.category.takeIf { it.isNotEmpty() },
+                                    if (at > 0) "resume ${formatTime(at)}" else null,
+                                ).joinToString("  •  ")
+                                if (note.isNotEmpty()) {
+                                    Text(note, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
