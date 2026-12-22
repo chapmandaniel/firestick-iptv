@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -146,7 +147,8 @@ class AppFlowTest {
                     }).joinToString(",", "[", "]")
                     "get_vod_info" -> """{"info":{"plot":"A test plot about a daring rescue.","genre":"Action","cast":"Ann Actor, Bob Player",
                         "director":"Dee Rector","releasedate":"2021-05-01","duration":"01:52:00","rating":"7.1",
-                        "backdrop_path":["$base/img/backdrop/3.png"]},"movie_data":{"container_extension":"mkv"}}"""
+                        "backdrop_path":["$base/img/backdrop/3.png"],
+                        "youtube_trailer":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"},"movie_data":{"container_extension":"mkv"}}"""
                     else -> "[]"
                 }
                 return MockResponse().setBody(body)
@@ -209,6 +211,9 @@ class AppFlowTest {
             waitFor("A test plot about a daring rescue.")
             compose.onNodeWithText("Play").assertIsFocused()
             press(Key.DirectionRight)
+            compose.onNodeWithText("Trailer").assertIsFocused()
+            press(Key.DirectionLeft)
+            press(Key.DirectionDown)
             compose.onNodeWithText("♡ Favourite").assertIsFocused()
             press(Key.DirectionCenter)
             compose.onNodeWithText("♥ In favourites").assertIsFocused()
@@ -261,6 +266,13 @@ class AppFlowTest {
             compose.onNodeWithText("Action UHD").assertIsDisplayed()
             pause()
             compose.onRoot().captureRoboImage("build/screens/6c-versions.png")
+
+            // Trailer: plays inside the app, and Back returns to the film's page.
+            click("Trailer")
+            compose.onNodeWithTag("trailer").assertIsDisplayed()
+            assertEquals(null, org.robolectric.Shadows.shadowOf(context as android.app.Application).nextStartedActivity)
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
+            waitFor("2 versions")
 
             // Ask AI: without a key it says where to add one; with one it shows scores and the consensus.
             click("Ask AI")

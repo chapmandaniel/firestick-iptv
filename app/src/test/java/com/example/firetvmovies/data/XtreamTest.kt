@@ -3,6 +3,7 @@ package com.example.firetvmovies.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class XtreamTest {
@@ -108,5 +109,23 @@ class XtreamTest {
         assertNull(d.plot)
         assertNull(d.backdrop)
         assertEquals("avi", d.extension)
+    }
+
+    @Test
+    fun `a trailer is found from an id or any kind of YouTube link`() {
+        assertEquals("dQw4w9WgXcQ", Trailers.youtubeId("dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", Trailers.youtubeId(" https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5 "))
+        assertEquals("dQw4w9WgXcQ", Trailers.youtubeId("https://youtu.be/dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", Trailers.youtubeId("https://www.youtube.com/embed/dQw4w9WgXcQ"))
+        assertEquals(null, Trailers.youtubeId(""))
+        assertEquals(null, Trailers.youtubeId("n/a"))
+        assertEquals("dQw4w9WgXcQ", XtreamParser.parseDetails("""{"info":{"youtube_trailer":"dQw4w9WgXcQ"}}""").trailer)
+        assertEquals(null, XtreamParser.parseDetails("""{"info":{"youtube_trailer":""}}""").trailer)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", Trailers.url("dQw4w9WgXcQ", "Heat", "1995"))
+        assertTrue("videoId: 'dQw4w9WgXcQ'" in Trailers.embedPage("dQw4w9WgXcQ"))
+        assertEquals(
+            "https://www.youtube.com/results?search_query=Tom+%26+Jerry+2021+official+trailer",
+            Trailers.url(null, "Tom & Jerry", "2021"),
+        )
     }
 }

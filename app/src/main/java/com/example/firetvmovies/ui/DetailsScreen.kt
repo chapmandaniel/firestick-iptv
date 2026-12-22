@@ -96,6 +96,10 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
                 if (resumeAt > 0) {
                     OutlinedButton(onClick = { vm.play(main, fromStart = true) }) { Text("Start over") }
                 }
+                OutlinedButton(onClick = { vm.watchTrailer(movie) }) { Text("Trailer") }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { vm.toggleFavorite(movie) }) {
                     Text(if (isFavorite) "♥ In favourites" else "♡ Favourite")
                 }
@@ -105,6 +109,10 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
                 OutlinedButton(onClick = { vm.askAi(movie) }, enabled = !vm.aiBusy) {
                     Text(if (vm.aiBusy) "Asking…" else "Ask AI")
                 }
+            }
+            vm.trailerError?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
             }
 
             if (versions.size > 1) {

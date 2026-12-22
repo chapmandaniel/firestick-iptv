@@ -31,6 +31,7 @@ import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.data.Progress
 import com.example.firetvmovies.data.TitleCleaner
 import com.example.firetvmovies.data.TitleMatcher
+import com.example.firetvmovies.data.Trailers
 import com.example.firetvmovies.data.UpdateInfo
 import com.example.firetvmovies.data.Updater
 import com.example.firetvmovies.data.VersionGroups
@@ -53,6 +54,8 @@ sealed interface Screen {
     data object Main : Screen
     data class Details(val movie: Movie) : Screen
     data class Player(val movie: Movie, val url: String, val startAt: Long) : Screen
+    /** A trailer playing inside the app. */
+    data class Trailer(val movie: Movie, val videoId: String) : Screen
 }
 
 sealed interface Section {
@@ -300,6 +303,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 aiBusy = false
             }
         }
+    }
+
+    // ---------- Trailer ----------
+
+    var trailerError by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Plays the film's trailer inside the app when the provider says which video it is. Without
+     * that, the YouTube app is opened on a search for it.
+     */
+    fun watchTrailer(movie: Movie) {
+        val id = details?.trailer?.takeIf { movie.streamId == detailsMovie?.streamId }
+        if (id != null) {
+            trailerError = null
+            screen = Screen.Trailer(movie, id)
+        } else openTrailerInYouTube(movie)
+    }
+
+    /** Opens the film's trailer in the device's YouTube app, or failing that in whatever opens web links. */
+    fun openTrailerInYouTube(movie: Movie) {
+        val original = TitleMatcher.key(originalNames[movie.streamId] ?: movie.name)
+        val year = details?.releaseDate?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            ?: original.year?.toString()
+        val uri = android.net.Uri.parse(Trailers.url(details?.trailer, movie.name, year))
+        val app = getApplication<Application>()
+        // Fire TV's YouTube app first, then Android TV's and the phone one, then anything that takes the link.
+        for (pkg in listOf("com.amazon.firetv.youtube", "com.google.android.youtube.tv", "com.google.android.youtube", null)) {
+            try {
+                app.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                        .setPackage(pkg)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                trailerError = null
+                return
+            } catch (e: android.content.ActivityNotFoundException) {
+                // Try the next one.
+            } catch (e: SecurityException) {
+                // Try the next one.
+            }
+        }
+        trailerError = "No app on this device can open YouTube. Install the YouTube app to watch trailers."
     }
 
     // ---------- App updates ----------
@@ -777,6 +823,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         aiBusy = false
         aiVerdict = null
         aiError = null
+        trailerError = null
         detailsMovie = movie
         screen = Screen.Details(movie)
         detailsJob?.cancel()
@@ -803,6 +850,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Returns true if the back press was handled inside the app. */
     fun back(): Boolean = when (val s = screen) {
         is Screen.Player -> { screen = Screen.Details(detailsMovie ?: s.movie); true }
+        is Screen.Trailer -> { screen = Screen.Details(detailsMovie ?: s.movie); true }
         is Screen.Details -> { screen = Screen.Main; true }
         is Screen.Password -> { screen = Screen.Main; true }
         Screen.Login -> if (playlists.isNotEmpty()) { screen = Screen.Main; true } else false
