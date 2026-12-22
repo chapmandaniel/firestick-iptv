@@ -62,6 +62,9 @@ that does what was asked and keep the user's other entries, order and layout.
 - `movies.groupVersions` (default `true`: copies of a film show as one poster, with
   the copies listed on its page) and `movies.preferVersions` (name patterns, best
   first, for which copy is played by default).
+- `ai.model` (the OpenRouter model the Ask AI button uses) and `ai.webSearch`
+  (`true` or `false`). The OpenRouter key itself is typed on the TV and must
+  never appear in the repository.
 - `appTitle`, `accentColor` (`#RRGGBB`), `posterColumns` (3 to 9),
   `catalogRefreshHours`.
 - `playlists`: the playlist file names (without `.json`) the app shows.

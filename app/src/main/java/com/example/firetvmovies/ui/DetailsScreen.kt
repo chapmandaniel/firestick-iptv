@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -101,6 +102,9 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
                 OutlinedButton(onClick = { vm.toggleWatched(movie) }) {
                     Text(if (isWatched) "✓ Watched" else "Mark watched")
                 }
+                OutlinedButton(onClick = { vm.askAi(movie) }, enabled = !vm.aiBusy) {
+                    Text(if (vm.aiBusy) "Asking…" else "Ask AI")
+                }
             }
 
             if (versions.size > 1) {
@@ -126,6 +130,41 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
                         }
                     }
                 }
+            }
+        }
+        AiPanel(vm, Modifier.align(Alignment.CenterEnd).padding(end = 40.dp).fillMaxWidth(0.27f))
+    }
+}
+
+/** What the AI reported, shown beside the film's own details. */
+@Composable
+private fun AiPanel(vm: AppViewModel, modifier: Modifier) {
+    val verdict = vm.aiVerdict
+    val error = vm.aiError
+    if (verdict == null && error == null && !vm.aiBusy) return
+    Column(
+        modifier
+            .background(Background.copy(alpha = 0.86f), RoundedCornerShape(12.dp))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Ask AI", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        when {
+            vm.aiBusy -> Text("Looking up reviews…", color = Color.White.copy(alpha = 0.8f))
+            error != null -> Text(error, color = Color(0xFFFF8A80))
+            verdict != null -> {
+                for ((label, value) in verdict.scores) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, color = Color.White.copy(alpha = 0.75f))
+                        Text(value, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                if (verdict.scores.isEmpty()) Text("No scores found.", color = Color.White.copy(alpha = 0.75f))
+                verdict.consensus?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 12, overflow = TextOverflow.Ellipsis)
+                }
+                Text("From an AI model; scores can be wrong.", style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.5f))
             }
         }
     }

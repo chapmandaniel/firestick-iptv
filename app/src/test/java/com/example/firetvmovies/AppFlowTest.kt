@@ -1,5 +1,7 @@
 package com.example.firetvmovies
 
+import kotlinx.serialization.json.put
+
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.input.key.Key
@@ -71,6 +73,8 @@ class AppFlowTest {
         return Buffer().write(out.toByteArray())
     }
 
+    private val aiRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     @Before
     fun setUp() {
         server.dispatcher = object : Dispatcher() {
@@ -87,6 +91,22 @@ class AppFlowTest {
                     return MockResponse().setBody("""{"name": "Mystery Night", "titles": ["Funny Film 1*", "action film 2"]}""")
                 }
                 if (url.encodedPath == "/my-movies.apk") return MockResponse().setBody("pretend apk")
+                if (url.encodedPath == "/ai") {
+                    aiRequests += request.getHeader("Authorization") + " " + request.body.readUtf8()
+                    val answer = """{"imdb": "7.4/10", "rottenTomatoes": "92%", "audience": null, "metacritic": "n/a",
+                        "consensus": "Critics praised its relentless pace [1]."}"""
+                    return MockResponse().setBody(
+                        kotlinx.serialization.json.buildJsonObject {
+                            put("choices", kotlinx.serialization.json.buildJsonArray {
+                                add(kotlinx.serialization.json.buildJsonObject {
+                                    put("message", kotlinx.serialization.json.buildJsonObject {
+                                        put("content", kotlinx.serialization.json.JsonPrimitive("Here you go:\n```json\n$answer\n```"))
+                                    })
+                                })
+                            })
+                        }.toString(),
+                    )
+                }
                 if (url.encodedPath == "/version.json") {
                     return MockResponse().setBody("""{"versionCode": 999, "versionName": "9.9", "apk": "my-movies.apk"}""")
                 }
@@ -135,7 +155,9 @@ class AppFlowTest {
         server.start()
         ConfigStore.remoteUrl = "http://${server.hostName}:${server.port}/config.json"
         com.example.firetvmovies.data.Updater.infoUrl = "http://${server.hostName}:${server.port}/version.json"
+        com.example.firetvmovies.data.AiClient.endpoint = "http://${server.hostName}:${server.port}/ai"
         context.getSharedPreferences("account", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("ai", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After
@@ -239,6 +261,22 @@ class AppFlowTest {
             compose.onNodeWithText("Action UHD").assertIsDisplayed()
             pause()
             compose.onRoot().captureRoboImage("build/screens/6c-versions.png")
+
+            // Ask AI: without a key it says where to add one; with one it shows scores and the consensus.
+            click("Ask AI")
+            waitFor("Add your OpenRouter key under Settings → Ask AI first.")
+            context.getSharedPreferences("ai", Context.MODE_PRIVATE).edit().putString("key", "sk-or-test-1234").commit()
+            click("Ask AI")
+            waitFor("92%")
+            compose.onNodeWithText("7.4/10").assertIsDisplayed()
+            compose.onNodeWithText("Critics praised its relentless pace.").assertIsDisplayed()
+            compose.onAllNodesWithText("Metacritic").assertCountEquals(0) // "n/a" is not a score
+            assertEquals(1, aiRequests.size)
+            assertTrue(aiRequests[0].startsWith("Bearer sk-or-test-1234 "))
+            assertTrue(aiRequests[0].contains("Film: Action Film 2"))
+            assertTrue(aiRequests[0].contains("\"id\":\"web\""))
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/6d-ask-ai.png")
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
             waitFor("6 movies")
 

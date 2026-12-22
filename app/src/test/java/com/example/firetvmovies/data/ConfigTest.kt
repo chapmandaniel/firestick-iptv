@@ -326,4 +326,36 @@ class ConfigTest {
         assertTrue(list.matches("EN - 310 - Seven (1995)"))
         assertEquals(false, list.matches("22 - Dead Heat (1988)"))
     }
+
+    @Test
+    fun `an AI answer is read whether or not it keeps to plain JSON`() {
+        val tidy = AiClient.parseVerdict("""{"imdb":"8.3/10","rottenTomatoes":"88%","audience":"94%","metacritic":null,"consensus":"A classic [imdb.com](https://x.y)."}""")
+        assertEquals("8.3/10", tidy.imdb)
+        assertEquals(null, tidy.metacritic)
+        assertEquals("A classic.", tidy.consensus)
+        assertEquals(listOf("IMDb", "Rotten Tomatoes", "RT audience"), tidy.scores.map { it.first })
+        val prose = AiClient.parseVerdict("I could not find that film.")
+        assertEquals("I could not find that film.", prose.consensus)
+        assertTrue(prose.scores.isEmpty())
+    }
+
+    @Test
+    fun `AI service errors say what to fix`() {
+        fun failure(code: Int, body: String) =
+            runCatching { AiClient.parseResponse(code, body, "some/model") }.exceptionOrNull()?.message ?: ""
+        assertTrue("key" in failure(401, """{"error":{"message":"No auth"}}"""))
+        assertTrue("credit" in failure(402, "{}"))
+        assertTrue("not a valid model" in failure(400, """{"error":{"message":"some/model is not a valid model ID"}}"""))
+        assertTrue("empty" in failure(200, """{"choices":[]}"""))
+    }
+
+    @Test
+    fun `the AI model and web search come from the config`() {
+        assertTrue(ConfigParser.parse("{}").aiWebSearch)
+        val c = ConfigParser.parse("""{"ai": {"model": "openai/gpt-5", "webSearch": false}}""")
+        assertEquals("openai/gpt-5", c.aiModel)
+        assertEquals(false, c.aiWebSearch)
+        assertTrue("\"plugins\"" !in AiClient.requestBody(c.aiModel, c.aiWebSearch, "Heat", "1995"))
+        assertTrue("Film: Heat (1995)" in AiClient.requestBody("m/x", true, "Heat", "1995"))
+    }
 }

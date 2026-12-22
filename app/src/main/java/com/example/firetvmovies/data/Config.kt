@@ -38,6 +38,9 @@ data class AppConfig(
     val groupVersions: Boolean = true,
     /** Which copy stands for the film: name patterns matched against its title and category, best first. */
     val preferVersions: List<String> = emptyList(),
+    /** The OpenRouter model the Ask AI button uses, and whether it may search the web for scores. */
+    val aiModel: String = "anthropic/claude-sonnet-4.5",
+    val aiWebSearch: Boolean = true,
 )
 
 class ConfigException(message: String) : Exception(message)
@@ -91,6 +94,9 @@ object ConfigParser {
             groupVersions = (root.obj("movies")?.get("groupVersions") as? JsonPrimitive)
                 ?.content?.toBooleanStrictOrNull() ?: d.groupVersions,
             preferVersions = root.obj("movies")?.strings("preferVersions") ?: d.preferVersions,
+            aiModel = root.obj("ai")?.str("model")?.trim()?.takeIf { it.isNotEmpty() } ?: d.aiModel,
+            aiWebSearch = (root.obj("ai")?.get("webSearch") as? JsonPrimitive)
+                ?.content?.toBooleanStrictOrNull() ?: d.aiWebSearch,
         )
     }
 

@@ -36,6 +36,7 @@ goes beyond the cases below.
 | "Hide CAM copies" / "hide movies with X in the title" | Add patterns to `movies.hide` |
 | "Play the 4K copy by default" / "prefer the English one" | Put patterns in `movies.preferVersions`, best first |
 | "Stop grouping copies" / "show every version separately" | `movies.groupVersions` = `false` |
+| "Use a different AI model" / "turn off AI web search" | `ai.model` (an OpenRouter model name), `ai.webSearch` |
 | "Strip [4K] from titles" | Add a regex to `titleCleanup` |
 | "Add a row for X" / "remove the X row" | Edit `home.rows` |
 | "Bigger posters" / "more per row" | `posterColumns` (3 to 9; fewer columns means bigger posters) |

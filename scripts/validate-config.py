@@ -88,7 +88,7 @@ def check_config():
         return []
 
     known = {"appTitle", "accentColor", "posterColumns", "catalogRefreshHours", "accounts",
-             "playlists", "home", "categories", "movies", "titleCleanup"}
+             "playlists", "home", "categories", "movies", "titleCleanup", "ai"}
     for key in cfg:
         if key not in known:
             warn(f"config/app.json: \"{key}\" is not a setting the app knows; it will be ignored")
@@ -189,6 +189,18 @@ def check_config():
         if "groupVersions" in movies and not isinstance(movies["groupVersions"], bool):
             err("movies.groupVersions: must be true or false, without quotes")
         strings(movies.get("preferVersions"), "movies.preferVersions")
+
+    ai = cfg.get("ai") or {}
+    if not isinstance(ai, dict):
+        err("ai: must be an object")
+    else:
+        if "model" in ai and (not isinstance(ai["model"], str) or "/" not in ai["model"]):
+            err("ai.model: must be an OpenRouter model name such as \"anthropic/claude-sonnet-4.5\"")
+        if "webSearch" in ai and not isinstance(ai["webSearch"], bool):
+            err("ai.webSearch: must be true or false, without quotes")
+        for key in ai:
+            if key not in {"model", "webSearch"}:
+                warn(f"ai: \"{key}\" is not a setting the app knows; it will be ignored")
 
     check_regexes(strings(cfg.get("titleCleanup"), "titleCleanup"), "titleCleanup")
     return playlist_ids

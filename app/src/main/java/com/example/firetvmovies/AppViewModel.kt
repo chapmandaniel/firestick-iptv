@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.firetvmovies.data.Accounts
+import com.example.firetvmovies.data.AiClient
+import com.example.firetvmovies.data.AiKeyStore
+import com.example.firetvmovies.data.AiVerdict
 import com.example.firetvmovies.data.AppConfig
 import com.example.firetvmovies.data.CatalogCache
 import com.example.firetvmovies.data.Category
@@ -148,6 +151,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var detailsBusy by mutableStateOf(false)
         private set
 
+    // Ask AI
+    private val aiKeys = AiKeyStore(app)
+    private val aiAnswers = HashMap<String, AiVerdict>()
+    private var aiJob: Job? = null
+    /** The end of the saved OpenRouter key, enough to recognise it; null when there is none. */
+    var aiKeyHint by mutableStateOf(keyHint(aiKeys.key()))
+        private set
+    var aiVerdict by mutableStateOf<AiVerdict?>(null)
+        private set
+    var aiBusy by mutableStateOf(false)
+        private set
+    var aiError by mutableStateOf<String?>(null)
+        private set
+
     // App updates
     /** The newest published build, once it has been looked up. */
     var update by mutableStateOf<UpdateInfo?>(null)
@@ -195,6 +212,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         reloadConfig()
         checkForUpdate(quiet = true)
+    }
+
+    // ---------- Ask AI ----------
+
+    private fun keyHint(key: String?): String? = key?.let { "…" + it.takeLast(4) }
+
+    /** Saves the OpenRouter key on this device; a blank one removes it. */
+    fun saveAiKey(key: String) {
+        aiKeys.save(key)
+        aiKeyHint = keyHint(aiKeys.key())
+        aiError = null
+    }
+
+    /** Looks up the review scores and consensus for the film whose page is open. */
+    fun askAi(movie: Movie) {
+        if (aiBusy) return
+        val key = aiKeys.key()
+        if (key == null) {
+            aiError = "Add your OpenRouter key under Settings → Ask AI first."
+            return
+        }
+        // The provider's own title still has the year that clean-up removes from the name on screen.
+        val original = TitleMatcher.key(originalNames[movie.streamId] ?: movie.name)
+        val year = details?.releaseDate?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            ?: original.year?.toString()
+        val cacheKey = "${config.aiModel}|${groupOf[movie.streamId] ?: movie.streamId}"
+        aiAnswers[cacheKey]?.let { aiVerdict = it; aiError = null; return }
+        aiBusy = true
+        aiError = null
+        aiJob = viewModelScope.launch {
+            try {
+                val verdict = AiClient.ask(key, config.aiModel, config.aiWebSearch, movie.name, year)
+                aiAnswers[cacheKey] = verdict
+                aiVerdict = verdict
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aiError = e.message ?: "The AI couldn't be asked."
+            } finally {
+                aiBusy = false
+            }
+        }
     }
 
     // ---------- App updates ----------
@@ -668,6 +727,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastOpenedKey = "$rowId:${movie.streamId}"
         details = null
         detailsBusy = true
+        aiJob?.cancel()
+        aiBusy = false
+        aiVerdict = null
+        aiError = null
         detailsMovie = movie
         screen = Screen.Details(movie)
         detailsJob?.cancel()

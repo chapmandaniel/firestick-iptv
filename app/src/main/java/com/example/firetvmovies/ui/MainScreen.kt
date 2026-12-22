@@ -444,6 +444,31 @@ private fun SettingsSection(vm: AppViewModel) {
             }
             Spacer(Modifier.height(16.dp))
         }
+        item {
+            Text("Ask AI", style = MaterialTheme.typography.titleMedium)
+            var typed by remember { mutableStateOf("") }
+            val hint = vm.aiKeyHint
+            Text(
+                if (hint != null) "OpenRouter key saved (ends $hint). Model: ${vm.config.aiModel}."
+                else "Paste an OpenRouter key to turn on the Ask AI button on each movie's page. " +
+                    "It stays on this device. Model: ${vm.config.aiModel}.",
+                color = Dim,
+            )
+            Spacer(Modifier.height(8.dp))
+            val focus = LocalFocusManager.current
+            Field(
+                label = if (hint != null) "Replace the OpenRouter key" else "OpenRouter key",
+                value = typed, onChange = { typed = it }, hidden = true,
+                modifier = Modifier.width(520.dp),
+                onNext = { focus.moveFocus(FocusDirection.Down) },
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { vm.saveAiKey(typed); typed = "" }, enabled = typed.isNotBlank()) { Text("Save key") }
+                if (hint != null) Button(onClick = { vm.saveAiKey("") }) { Text("Remove key") }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 

@@ -238,6 +238,33 @@ you used. Copies in hidden categories are not listed.
   original category name. Leave it out and the first copy in the provider's
   order is used.
 
+## Ask AI
+
+Each movie's page has an **Ask AI** button. It asks a model on
+[OpenRouter](https://openrouter.ai) for the film's IMDb, Rotten Tomatoes and
+Metacritic scores and a short summary of what critics and audiences thought.
+
+The OpenRouter key is typed once on the TV, under Settings → Ask AI, and is
+stored only on that device. **Never put the key in this file**: the repository
+is public. Each press is billed to that key's OpenRouter account.
+
+```json
+"ai": {
+  "model": "anthropic/claude-sonnet-4.5",
+  "webSearch": true
+}
+```
+
+- `model`: any model name from openrouter.ai/models. Leave the section out to
+  use the app's default.
+- `webSearch`: `true` lets the model search the web, so scores are looked up
+  rather than recalled; it is slower and costs a little more per press.
+  `false` answers from the model's memory, which is often wrong or out of date
+  for scores and knows nothing of recent films.
+
+Answers come from an AI model and can be wrong. An answer is kept until the app
+is closed, so pressing the button again for the same film costs nothing.
+
 ## Title clean-up
 
 ```json
