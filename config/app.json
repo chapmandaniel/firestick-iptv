@@ -17,7 +17,7 @@
     "hide": ["ES -*", "PT/BR*", "BR -*", "AF -*", "FR -*", "QC -*", "IN -*", "SO -*", "PK -*", "LA -*", "DE -*", "IT -*", "NL -*", "PL -*",
       "GR -*", "IL -*", "NORDIC*", "SVEN*", "DANSKE*", "NORGE*", "*SLANDS*", "SUOMEN*", "RU -*", "BG -*", "ASIA*", "8K*", "*3840*", "BN -*", "BE -*", "AL -*", "KU -*", "TR -*", "IR -*",
       "CN -*", "PH -*", "JP -*", "*ا*", "*ل*", "*ي*", "*و*", "*م*", "MT -*", "RO -*", "*ARABIA*", "CA* FR*"],
-    "cleanup": ["^VOD\\s*\\|\\s*((FR|EN|MULTI-LANG)\\s*-\\s*)?", "^EN\\s*-\\s*"],
+    "cleanup": ["^VOD\\W*((FR|EN)\\b\\W*)?", "\\bMULTI\\W*LANG\\w*\\W*", "^EN\\s*-\\s*"],
     "rename": {},
     "merge": [],
     "pin": [],
