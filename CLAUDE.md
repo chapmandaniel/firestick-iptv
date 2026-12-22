@@ -58,3 +58,12 @@ it titles movies. So a rule or playlist entry is a best guess until the owner
 checks the TV. Say that, and tell them where to look: Settings shows how many
 categories and movies the config hides, and each playlist shows its movie
 count.
+
+## The account plugin
+
+`claude-plugin/moosies-tv/` is a copy of these instructions packaged as a
+plugin for the owner's Claude account, so a session that is not opened on this
+repository can still make config changes. It points back to the files here.
+When the rules in this file or in `.claude/skills/` change in a way its summary
+contradicts, update it and tell the owner it needs saving to their account
+again.
