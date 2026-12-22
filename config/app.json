@@ -6,10 +6,10 @@
 
   "accounts": [],
 
-  "playlists": ["hallmark-mysteries", "top-80s-movies", "top-90s-movies"],
+  "playlists": ["hallmark-mysteries", "top-80s-movies", "top-90s-movies", "in-theatres", "new-on-netflix", "new-on-prime-video", "new-on-disney-plus"],
 
   "home": {
-    "rows": ["continue", "favorites", "recent", "playlist:hallmark-mysteries", "playlist:top-80s-movies", "playlist:top-90s-movies"],
+    "rows": ["continue", "favorites", "recent", "playlist:hallmark-mysteries", "playlist:top-80s-movies", "playlist:top-90s-movies", "playlist:in-theatres", "playlist:new-on-netflix", "playlist:new-on-prime-video", "playlist:new-on-disney-plus"],
     "rowLimit": 30
   },
 
