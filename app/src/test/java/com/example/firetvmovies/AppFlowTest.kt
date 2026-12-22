@@ -330,6 +330,21 @@ class AppFlowTest {
             .exceptionOrNull() is com.example.firetvmovies.data.UpdateException)
     }
 
+    @Test
+    fun keysEncryptedOnGitHubOpenWithThePassphrase() {
+        // Produced by scripts/publish-secrets.py with a fixed salt and nonce.
+        val file = """{"v": 1, "kdf": "pbkdf2-sha256", "iterations": 300000, "salt": "AAECAwQFBgcICQoLDA0ODw==",
+            "nonce": "AAECAwQFBgcICQoL",
+            "data": "nwLxeP8IWm4jO3FmRtrn0KKKmyA4sHo3yUmkGFrAoVNrGfkLz/lruvmgpaapw07svOXwgNt10mEJc/a3I675LBg="}"""
+        val box = com.example.firetvmovies.data.SecretBox
+        assertEquals(mapOf("openrouter" to "sk-or-v1-fixture-key-0123456789"), box.open(file, " plum-orbit-candle-seventeen\n"))
+        assertTrue(runCatching { box.open(file, "plum-orbit-candle-eighteen") }.exceptionOrNull()
+            is com.example.firetvmovies.data.SecretBox.WrongPassphrase)
+        assertTrue(runCatching { box.open(file.replace("nwLx", "nwLy"), "plum-orbit-candle-seventeen") }.exceptionOrNull()
+            is com.example.firetvmovies.data.SecretBox.WrongPassphrase)
+        assertTrue(runCatching { box.open("<html>", "x") }.exceptionOrNull() is com.example.firetvmovies.data.AiException)
+    }
+
     private fun menu(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isRoot()))
 
     private fun click(label: String) {

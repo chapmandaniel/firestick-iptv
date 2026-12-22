@@ -457,7 +457,7 @@ private fun SettingsSection(vm: AppViewModel) {
             Spacer(Modifier.height(8.dp))
             val focus = LocalFocusManager.current
             Field(
-                label = if (hint != null) "Replace the OpenRouter key" else "OpenRouter key",
+                label = "OpenRouter key, or the passphrase for the keys on GitHub",
                 value = typed, onChange = { typed = it }, hidden = true,
                 modifier = Modifier.width(520.dp),
                 onNext = { focus.moveFocus(FocusDirection.Down) },
@@ -465,8 +465,13 @@ private fun SettingsSection(vm: AppViewModel) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { vm.saveAiKey(typed); typed = "" }, enabled = typed.isNotBlank()) { Text("Save key") }
+                Button(
+                    onClick = { vm.pullSecrets(typed); typed = "" },
+                    enabled = !vm.aiPullBusy && (typed.isNotBlank() || vm.aiHasPassphrase),
+                ) { Text(if (vm.aiPullBusy) "Pulling…" else "Pull key from GitHub") }
                 if (hint != null) Button(onClick = { vm.saveAiKey("") }) { Text("Remove key") }
             }
+            vm.aiPullStatus?.let { Text(it, color = Dim) }
             Spacer(Modifier.height(16.dp))
         }
     }

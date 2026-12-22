@@ -23,6 +23,9 @@ Rules that always apply to `config/`:
 - **Never write a password, token or API key anywhere in this repository.** It
   is public. Provider passwords are typed on the TV. If the owner pastes one,
   do not commit it; tell them it belongs on the device.
+  The one exception is `config/secrets.enc`, which only the "Publish encrypted
+  keys" workflow writes: it holds the owner's keys encrypted with a passphrase.
+  Never edit it, never write its passphrase or a decrypted key anywhere.
 - **Run `python3 scripts/validate-config.py` before every commit** and fix every
   error it reports. Read the warnings and act on the ones that apply.
 - **Change only what was asked.** The owner edits these files by hand too. Keep

@@ -176,6 +176,9 @@ class ConfigStore(private val context: Context) {
         var remoteUrl: String = com.example.firetvmovies.BuildConfig.CONFIG_URL
 
         /** Playlist files sit in a lists/ folder next to the config file. */
+        /** The encrypted keys sit beside the config file. */
+        fun secretsUrl(): String = remoteUrl.substringBeforeLast('/') + "/secrets.enc"
+
         fun listUrl(id: String): String = remoteUrl.substringBeforeLast('/') + "/lists/$id.json"
     }
 }

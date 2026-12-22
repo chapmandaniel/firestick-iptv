@@ -262,6 +262,26 @@ is public. Each press is billed to that key's OpenRouter account.
   `false` answers from the model's memory, which is often wrong or out of date
   for scores and knows nothing of recent films.
 
+### Getting the key onto the TV without typing it
+
+GitHub never shows a secret again once it is saved, and this repository is
+public, so the app cannot simply read the key from the repository's secrets.
+Instead a workflow encrypts it:
+
+1. In the repository's secrets, keep `OPEN_ROUTER_API_KEY` and add
+   `SECRETS_PASSPHRASE`: at least 16 characters, long and random (five or six
+   unrelated words work well).
+2. Actions → "Publish encrypted keys" → Run workflow. It writes
+   `config/secrets.enc`.
+3. On the TV: Settings → Ask AI, type the passphrase, press
+   **Pull key from GitHub**. The passphrase is remembered, so after changing
+   the key and running the workflow again, the button alone is enough.
+
+Anyone can download `config/secrets.enc`, and old copies stay in the
+repository's history, so the passphrase is the only thing protecting the key.
+A short or guessable passphrase gives the key away. Setting a spending limit on
+the key at openrouter.ai keeps a leak cheap.
+
 Answers come from an AI model and can be wrong. An answer is kept until the app
 is closed, so pressing the button again for the same film costs nothing.
 

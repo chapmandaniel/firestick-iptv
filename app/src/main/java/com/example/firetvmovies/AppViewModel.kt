@@ -8,6 +8,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.firetvmovies.data.Accounts
 import com.example.firetvmovies.data.AiClient
+import com.example.firetvmovies.data.AiException
+import com.example.firetvmovies.data.SecretBox
+import com.example.firetvmovies.data.XtreamException
 import com.example.firetvmovies.data.AiKeyStore
 import com.example.firetvmovies.data.AiVerdict
 import com.example.firetvmovies.data.AppConfig
@@ -223,6 +226,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         aiKeys.save(key)
         aiKeyHint = keyHint(aiKeys.key())
         aiError = null
+    }
+
+    var aiPullBusy by mutableStateOf(false)
+        private set
+    var aiPullStatus by mutableStateOf<String?>(null)
+        private set
+    /** True once a passphrase has opened the keys, so pulling again needs nothing typed. */
+    var aiHasPassphrase by mutableStateOf(aiKeys.passphrase() != null)
+        private set
+
+    /**
+     * Fetches the encrypted keys from the repository and opens them with the passphrase: the one
+     * typed now, or the one that worked before.
+     */
+    fun pullSecrets(typed: String) {
+        if (aiPullBusy) return
+        val passphrase = typed.trim().ifEmpty { aiKeys.passphrase().orEmpty() }
+        if (passphrase.isEmpty()) {
+            aiPullStatus = "Type the passphrase first."
+            return
+        }
+        aiPullBusy = true
+        aiPullStatus = "Fetching…"
+        viewModelScope.launch {
+            try {
+                val text = client.text(ConfigStore.secretsUrl())
+                val secrets = withContext(Dispatchers.Default) { SecretBox.open(text, passphrase) }
+                val key = secrets["openrouter"]?.takeIf { it.isNotBlank() }
+                    ?: throw AiException("The keys file has no OpenRouter key in it")
+                aiKeys.savePassphrase(passphrase)
+                aiHasPassphrase = true
+                saveAiKey(key)
+                aiPullStatus = "Key pulled from GitHub and saved."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aiPullStatus = if (e is XtreamException && "404" in (e.message ?: "")) {
+                    "No encrypted keys are published yet. Run \"Publish encrypted keys\" on GitHub first."
+                } else e.message ?: "The keys couldn't be pulled."
+            } finally {
+                aiPullBusy = false
+            }
+        }
     }
 
     /** Looks up the review scores and consensus for the film whose page is open. */

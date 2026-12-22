@@ -43,9 +43,69 @@ class AiKeyStore(context: Context) {
 
     fun key(): String? = prefs.getString("key", null)?.takeIf { it.isNotBlank() }
 
+    /** The passphrase that opens the encrypted keys, kept so later pulls need no typing. */
+    fun passphrase(): String? = prefs.getString("passphrase", null)?.takeIf { it.isNotBlank() }
+
+    fun savePassphrase(passphrase: String) = prefs.edit().putString("passphrase", passphrase.trim()).apply()
+
     fun save(key: String?) {
         val clean = key?.trim().orEmpty()
         if (clean.isEmpty()) prefs.edit().remove("key").apply() else prefs.edit().putString("key", clean).apply()
+    }
+}
+
+/**
+ * Opens config/secrets.enc: keys that a GitHub workflow encrypted with a passphrase so they can
+ * sit in the public repository. See scripts/publish-secrets.py for the format.
+ */
+object SecretBox {
+    class WrongPassphrase : Exception("That passphrase doesn't open the keys. Check it and try again.")
+
+    /** The keys in the file, by name ("openrouter"). */
+    fun open(text: String, passphrase: String): Map<String, String> {
+        val box = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+            ?: throw AiException("The encrypted keys file couldn't be read")
+        fun field(name: String) = (box[name] as? JsonPrimitive)?.content
+            ?: throw AiException("The encrypted keys file is incomplete")
+        if (field("v") != "1" || field("kdf") != "pbkdf2-sha256") {
+            throw AiException("The encrypted keys file needs a newer version of the app")
+        }
+        val iterations = field("iterations").toIntOrNull()?.takeIf { it in 1..5_000_000 }
+            ?: throw AiException("The encrypted keys file is incomplete")
+        fun bytes(name: String) = try {
+            android.util.Base64.decode(field(name), android.util.Base64.DEFAULT)
+        } catch (e: IllegalArgumentException) {
+            throw AiException("The encrypted keys file is damaged")
+        }
+        val key = pbkdf2(passphrase.trim().toByteArray(Charsets.UTF_8), bytes("salt"), iterations)
+        val plain = try {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                javax.crypto.spec.SecretKeySpec(key, "AES"),
+                javax.crypto.spec.GCMParameterSpec(128, bytes("nonce")),
+            )
+            cipher.doFinal(bytes("data"))
+        } catch (e: java.security.GeneralSecurityException) {
+            throw WrongPassphrase()
+        }
+        val secrets = runCatching { Json.parseToJsonElement(String(plain, Charsets.UTF_8)) as? JsonObject }.getOrNull()
+            ?: throw AiException("The encrypted keys file is damaged")
+        return secrets.mapNotNull { (name, value) -> (value as? JsonPrimitive)?.content?.let { name to it } }.toMap()
+    }
+
+    /** PBKDF2-HMAC-SHA256 for a 32-byte key. Written out because older Fire TVs lack the built-in one. */
+    fun pbkdf2(passphrase: ByteArray, salt: ByteArray, iterations: Int): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(passphrase, "HmacSHA256"))
+        mac.update(salt)
+        var u = mac.doFinal(byteArrayOf(0, 0, 0, 1)) // one 32-byte block is the whole key
+        val out = u.copyOf()
+        for (i in 1 until iterations) {
+            u = mac.doFinal(u)
+            for (j in out.indices) out[j] = (out[j].toInt() xor u[j].toInt()).toByte()
+        }
+        return out
     }
 }
 
