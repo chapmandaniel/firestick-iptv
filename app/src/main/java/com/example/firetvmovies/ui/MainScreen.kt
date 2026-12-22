@@ -398,6 +398,23 @@ private fun SettingsSection(vm: AppViewModel) {
             Spacer(Modifier.height(8.dp))
         }
         item {
+            Text("App", style = MaterialTheme.typography.titleMedium)
+            val newer = vm.update?.takeIf { it.isNewer }
+            Text(
+                if (newer != null) "Version ${newer.versionName} is available. You have ${BuildConfig.VERSION_NAME}."
+                else "Version ${BuildConfig.VERSION_NAME}",
+                color = Dim,
+            )
+            vm.updateStatus?.let { Text(it, color = Dim) }
+            Spacer(Modifier.height(8.dp))
+            if (newer != null) {
+                Button(onClick = vm::installUpdate, enabled = !vm.updateBusy) { Text("Update to ${newer.versionName}") }
+            } else {
+                Button(onClick = { vm.checkForUpdate() }, enabled = !vm.updateBusy) { Text("Check for updates") }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        item {
             Text("Config file", style = MaterialTheme.typography.titleMedium)
             Text(vm.configStatus, color = Dim)
             Text(ConfigStore.remoteUrl, style = MaterialTheme.typography.bodySmall, color = Dim)
@@ -427,9 +444,6 @@ private fun SettingsSection(vm: AppViewModel) {
                 Text(if (vm.refreshing) "Updating…" else "Update catalogue now")
             }
             Spacer(Modifier.height(16.dp))
-        }
-        item {
-            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Dim)
         }
     }
 }

@@ -25,6 +25,8 @@ import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.data.Progress
 import com.example.firetvmovies.data.TitleCleaner
 import com.example.firetvmovies.data.TitleMatcher
+import com.example.firetvmovies.data.UpdateInfo
+import com.example.firetvmovies.data.Updater
 import com.example.firetvmovies.data.VersionGroups
 import com.example.firetvmovies.data.XtreamClient
 import com.example.firetvmovies.data.XtreamUrls
@@ -146,6 +148,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var detailsBusy by mutableStateOf(false)
         private set
 
+    // App updates
+    /** The newest published build, once it has been looked up. */
+    var update by mutableStateOf<UpdateInfo?>(null)
+        private set
+    var updateBusy by mutableStateOf(false)
+        private set
+    var updateStatus by mutableStateOf<String?>(null)
+        private set
+
     private var rawCategories: List<Category> = emptyList()
     private var rawMovies: List<Movie> = emptyList()
     private var byId: Map<Int, Movie> = emptyMap()
@@ -183,6 +194,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> screen = Screen.Login
         }
         reloadConfig()
+        checkForUpdate(quiet = true)
+    }
+
+    // ---------- App updates ----------
+
+    /** Looks up the newest published build. When quiet, a failure says nothing: it isn't what the viewer asked for. */
+    fun checkForUpdate(quiet: Boolean = false) {
+        if (updateBusy) return
+        updateBusy = true
+        if (!quiet) updateStatus = "Checking…"
+        viewModelScope.launch {
+            try {
+                val info = Updater.parse(client.text(Updater.infoUrl), Updater.infoUrl)
+                update = info
+                if (!quiet) updateStatus = if (info.isNewer) null else "This is the newest version."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!quiet) updateStatus = "Couldn't check for updates (${e.message})."
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    /** Downloads the newer build and opens the system installer on it. */
+    fun installUpdate() {
+        val info = update?.takeIf { it.isNewer } ?: return
+        if (updateBusy) return
+        val app = getApplication<Application>()
+        if (!Updater.canInstall(app)) {
+            val opened = Updater.openInstallPermission(app)
+            updateStatus = (if (opened) "Turn on installs for this app, come back, then press Update again."
+            else "Installs from this app are turned off. On the Fire TV go to Settings → My Fire TV → " +
+                "Developer options → Install unknown apps, turn this app on, then press Update again.")
+            return
+        }
+        updateBusy = true
+        updateStatus = "Downloading…"
+        viewModelScope.launch {
+            try {
+                val file = Updater.download(app, info) { done ->
+                    updateStatus = "Downloading… ${(done * 100).toInt()}%"
+                }
+                Updater.install(app, file)
+                updateStatus = "Confirm the install on screen. The app closes while it updates; open it again afterwards."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateStatus = e.message ?: "The update failed."
+            } finally {
+                updateBusy = false
+            }
+        }
     }
 
     // ---------- Config ----------

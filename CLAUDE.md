@@ -51,6 +51,20 @@ A setting that the installed app does not understand is silently ignored. If a
 request needs a setting that does not exist yet, that is a code change plus a
 new APK, not a config edit; tell the owner before starting.
 
+## Releasing a new build
+
+The installed app updates itself from the `apk` branch: Settings → Update reads
+`version.json` there and downloads `my-movies.apk`. To release, raise
+`versionCode` and `versionName` in `app/build.gradle.kts`, build, then replace
+`my-movies.apk` on the `apk` branch and set `version.json` to the new
+`versionCode`, `versionName` and the APK's `sha256`. Push the APK and
+`version.json` in the same commit.
+
+An update only installs if it is signed with the same key as the build already
+on the TV. If the signing key is not available, say so: the owner would have to
+uninstall and reinstall, losing favourites and sign-in. Never commit a signing
+key to this public repository.
+
 ## What cannot be known from here
 
 Sessions cannot see the provider's catalogue: not its category names, not how

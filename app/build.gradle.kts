@@ -12,12 +12,16 @@ android {
         applicationId = "com.example.firetvmovies"
         minSdk = 25 // Fire OS 6 and newer
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 8
+        versionName = "0.8"
         // The app reads its settings from this file at every launch.
         buildConfigField(
             "String", "CONFIG_URL",
             "\"https://raw.githubusercontent.com/chapmandaniel/firestick-iptv/main/config/app.json\"",
+        )
+        buildConfigField(
+            "String", "UPDATE_URL",
+            "\"https://raw.githubusercontent.com/chapmandaniel/firestick-iptv/apk/version.json\"",
         )
     }
     buildTypes {

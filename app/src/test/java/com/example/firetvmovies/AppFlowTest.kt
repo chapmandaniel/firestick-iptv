@@ -85,6 +85,10 @@ class AppFlowTest {
                 if (url.encodedPath == "/lists/mystery-night.json") {
                     return MockResponse().setBody("""{"name": "Mystery Night", "titles": ["Funny Film 1*", "action film 2"]}""")
                 }
+                if (url.encodedPath == "/my-movies.apk") return MockResponse().setBody("pretend apk")
+                if (url.encodedPath == "/version.json") {
+                    return MockResponse().setBody("""{"versionCode": 999, "versionName": "9.9", "apk": "my-movies.apk"}""")
+                }
                 if (url.encodedPath == "/config.json") {
                     return MockResponse().setBody(
                         """{
@@ -129,6 +133,7 @@ class AppFlowTest {
         }
         server.start()
         ConfigStore.remoteUrl = "http://${server.hostName}:${server.port}/config.json"
+        com.example.firetvmovies.data.Updater.infoUrl = "http://${server.hostName}:${server.port}/version.json"
         context.getSharedPreferences("account", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -252,6 +257,9 @@ class AppFlowTest {
 
             click("Settings")
             waitFor("Config file")
+            // A newer build is published, so Settings offers it.
+            compose.onNodeWithText("Version 9.9 is available.", substring = true).assertIsDisplayed()
+            compose.onNode(hasText("Update to 9.9") and hasClickAction()).assertIsDisplayed()
             compose.onNodeWithText("Loaded from GitHub at", substring = true).assertIsDisplayed()
             compose.onNodeWithText("25 movies in 3 categories", substring = true).assertIsDisplayed()
             compose.onNodeWithText("2 extra copies are grouped under their movie.").assertIsDisplayed()
@@ -261,6 +269,26 @@ class AppFlowTest {
         val saved = context.getSharedPreferences("account", Context.MODE_PRIVATE)
         assertEquals("http://${server.hostName}:${server.port}", saved.getString("server", null))
         assertEquals("secret", saved.getString("pw_second-box", null))
+    }
+
+    @Test
+    fun updateDownloadIsKeptOnlyWhenItMatchesThePublishedFile() {
+        val url = "http://${server.hostName}:${server.port}/my-movies.apk"
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest("pretend apk".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val updater = com.example.firetvmovies.data.Updater
+        val good = com.example.firetvmovies.data.UpdateInfo(999, "9.9", url, sha)
+        val file = kotlinx.coroutines.runBlocking { updater.download(context, good) {} }
+        assertEquals("pretend apk", file.readText())
+
+        val bad = good.copy(sha256 = "00")
+        val failure = runCatching { kotlinx.coroutines.runBlocking { updater.download(context, bad) {} } }.exceptionOrNull()
+        assertTrue(failure is com.example.firetvmovies.data.UpdateException)
+        assertEquals(0, java.io.File(context.cacheDir, "update").listFiles()!!.size)
+
+        val missing = good.copy(apkUrl = "http://${server.hostName}:${server.port}/nope.apk")
+        assertTrue(runCatching { kotlinx.coroutines.runBlocking { updater.download(context, missing) {} } }
+            .exceptionOrNull() is com.example.firetvmovies.data.UpdateException)
     }
 
     private fun menu(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isRoot()))

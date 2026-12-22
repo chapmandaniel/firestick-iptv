@@ -296,4 +296,20 @@ class ConfigTest {
         assertEquals(false, c.groupVersions)
         assertEquals(listOf("*4K*", "EN -*"), c.preferVersions)
     }
+
+    @Test
+    fun `update information is read and the apk is found next to it`() {
+        val base = "https://example.test/apk/version.json"
+        val info = Updater.parse("""{"versionCode": 9999, "versionName": "9.9", "apk": "my-movies.apk", "sha256": "ABCD"}""", base)
+        assertEquals(9999, info.versionCode)
+        assertEquals("https://example.test/apk/my-movies.apk", info.apkUrl)
+        assertEquals("abcd", info.sha256)
+        assertTrue(info.isNewer)
+        val same = Updater.parse("""{"versionCode": 1, "apk": "https://other.test/a.apk"}""", base)
+        assertEquals("https://other.test/a.apk", same.apkUrl)
+        assertEquals(false, same.isNewer)
+        assertEquals(null, same.sha256)
+        assertTrue(runCatching { Updater.parse("not json", base) }.exceptionOrNull() is UpdateException)
+        assertTrue(runCatching { Updater.parse("{}", base) }.exceptionOrNull() is UpdateException)
+    }
 }

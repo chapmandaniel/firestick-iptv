@@ -60,3 +60,9 @@ Open a Claude Code session on this repository and ask in plain words, for
 example "hide the Spanish categories" or "make a Tom Hanks playlist". The
 `tv-curator` agent and the `tv-config` / `tv-playlists` skills in `.claude/`
 make the edit, check it with `scripts/validate-config.py` and publish it.
+
+## Updating the app
+
+Settings → App shows when a newer build is published and installs it with one
+button. The first time, the Fire TV asks you to allow installs from this app
+(Settings → My Fire TV → Developer options → Install unknown apps).
