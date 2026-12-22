@@ -53,3 +53,10 @@ The app appears under Your Apps & Channels as "My Movies".
 title clean-up. `AppFlowTest` runs the real screens against a fake server,
 driving them with remote key presses, and saves screenshots to
 `app/build/screens/`. Video playback is not covered by tests.
+
+## Changing settings from the Claude Code app
+
+Open a Claude Code session on this repository and ask in plain words, for
+example "hide the Spanish categories" or "make a Tom Hanks playlist". The
+`tv-curator` agent and the `tv-config` / `tv-playlists` skills in `.claude/`
+make the edit, check it with `scripts/validate-config.py` and publish it.
