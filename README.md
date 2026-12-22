@@ -10,6 +10,9 @@ A movie browser for Xtream Codes accounts, built for Fire OS 6 and newer
 - Several provider accounts with a switcher
 - Categories you can hide, rename, merge, pin and sort
 
+
+Movies and TV shows: shows have their own side of the app, with seasons, episodes, a bookmark per show and automatic next episode.
+
 ## Settings live in this repository
 
 The app reads [`config/app.json`](config/app.json) from the `main` branch at

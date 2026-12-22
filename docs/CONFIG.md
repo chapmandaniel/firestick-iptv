@@ -195,6 +195,18 @@ containing "4K". Rules are applied in this order: merge, hide, rename, clean-up,
 then pin and sort. `hide`, `rename` and `merge` match the provider's original
 names; `pin` and home rows use the names as shown after clean-up. Categories that end up with the same name are combined.
 
+## TV shows
+
+When the account has TV series, a **TV Shows** entry appears in the menu. It
+needs no settings of its own: the rules under `categories` (hide, rename,
+merge, clean-up, pin, order), `movies.hide` and `titleCleanup` apply to show
+categories and show titles exactly as they do to movies. So a hide pattern
+written for movie categories also hides the show categories it matches.
+
+Curated playlists and the home screen rows in `home.rows` are movies only. The
+TV Shows front page builds its own rows: Continue Watching, Favourite Shows,
+Recently Updated, then the first twelve show categories.
+
 ## Hiding individual movies
 
 ```json

@@ -29,7 +29,42 @@ data class Movie(
     val extension: String,
     val categoryId: String?,
     val added: Long = 0,
-)
+    /** True for a TV show, whose id is a series id and which has episodes instead of one file. */
+    val isSeries: Boolean = false,
+) {
+    /** Tells a movie and a show with the same number apart. */
+    val key: String get() = if (isSeries) "s$streamId" else "m$streamId"
+}
+
+/** One episode of a show. */
+data class Episode(
+    val id: Int,
+    val season: Int,
+    val number: Int,
+    val title: String,
+    val extension: String,
+    val plot: String? = null,
+    val image: String? = null,
+    val duration: String? = null,
+) {
+    /** "S2 E5". */
+    val label: String get() = "S$season E$number"
+}
+
+/** A show's own page: what it is about and its episodes, season by season. */
+data class ShowDetails(
+    val plot: String?,
+    val genre: String?,
+    val cast: String?,
+    val director: String?,
+    val releaseDate: String?,
+    val rating: String?,
+    val backdrop: String?,
+    val trailer: String?,
+    val seasons: List<Pair<Int, List<Episode>>>,
+) {
+    val episodes: List<Episode> get() = seasons.flatMap { it.second }
+}
 
 data class MovieDetails(
     val plot: String?,
@@ -122,11 +157,15 @@ object XtreamUrls {
             .build()
     }
 
-    fun movieStream(c: Credentials, streamId: Int, extension: String): String {
+    fun movieStream(c: Credentials, streamId: Int, extension: String): String = stream(c, "movie", streamId, extension)
+
+    fun episodeStream(c: Credentials, episodeId: Int, extension: String): String = stream(c, "series", episodeId, extension)
+
+    private fun stream(c: Credentials, kind: String, streamId: Int, extension: String): String {
         val base = normalizeServer(c.server).toHttpUrlOrNull()
             ?: throw XtreamException("That server address doesn't look right")
         return base.newBuilder()
-            .addPathSegment("movie")
+            .addPathSegment(kind)
             .addPathSegment(c.username)
             .addPathSegment(c.password)
             .addPathSegment("$streamId.${extension.ifBlank { "mp4" }}")
@@ -203,21 +242,26 @@ object XtreamParser {
                     var ext: String? = null
                     var category: String? = null
                     var added = 0L
+                    var series = false
                     r.beginObject()
                     while (r.hasNext()) {
                         when (r.nextName()) {
                             "stream_id" -> id = r.text()?.toIntOrNull()
+                            // The list of shows has the same shape under other names.
+                            "series_id" -> { id = r.text()?.toIntOrNull(); series = true }
+                            "cover" -> poster = r.text() ?: poster
+                            "last_modified" -> added = r.text()?.toLongOrNull() ?: added
                             "name" -> name = r.text()
-                            "stream_icon" -> poster = r.text()
+                            "stream_icon" -> poster = r.text() ?: poster
                             "rating" -> rating = r.text()?.takeIf { it != "0" }
                             "container_extension" -> ext = r.text()
                             "category_id" -> category = r.text()
-                            "added" -> added = r.text()?.toLongOrNull() ?: 0L
+                            "added" -> added = r.text()?.toLongOrNull() ?: added
                             else -> r.skipValue()
                         }
                     }
                     r.endObject()
-                    if (id != null) out += Movie(id, name ?: "Untitled", poster, rating, ext ?: "mp4", category, added)
+                    if (id != null) out += Movie(id, name ?: "Untitled", poster, rating, ext ?: "mp4", category, added, series)
                 }
             }
         } catch (e: XtreamException) {
@@ -240,7 +284,7 @@ object XtreamParser {
             w.beginArray()
             for (m in movies) {
                 w.beginObject()
-                w.name("stream_id").value(m.streamId)
+                w.name(if (m.isSeries) "series_id" else "stream_id").value(m.streamId)
                 w.name("name").value(m.name)
                 if (m.poster != null) w.name("stream_icon").value(m.poster)
                 if (m.rating != null) w.name("rating").value(m.rating)
@@ -251,6 +295,47 @@ object XtreamParser {
             }
             w.endArray()
         }
+    }
+
+    /** Reads a show's page. Providers send the episodes keyed by season, or as a list of seasons. */
+    fun parseShow(body: String): ShowDetails {
+        val root = parse(body) as? JsonObject
+        val info = root?.get("info") as? JsonObject ?: JsonObject(emptyMap())
+        val bySeason = java.util.TreeMap<Int, MutableList<Episode>>()
+        fun read(list: JsonElement?, seasonHint: Int?) {
+            for (e in (list as? JsonArray) ?: return) {
+                val o = e as? JsonObject ?: continue
+                val id = o.str("id")?.toIntOrNull() ?: continue
+                val season = o.str("season")?.toIntOrNull() ?: seasonHint ?: 1
+                val extra = o["info"] as? JsonObject
+                val list = bySeason.getOrPut(season) { ArrayList() }
+                val number = o.str("episode_num")?.toIntOrNull() ?: (list.size + 1)
+                list += Episode(
+                    id = id, season = season, number = number,
+                    title = o.str("title") ?: "Episode $number",
+                    extension = o.str("container_extension") ?: "mp4",
+                    plot = extra?.str("plot"),
+                    image = extra?.str("movie_image") ?: extra?.str("cover_big"),
+                    duration = extra?.str("duration"),
+                )
+            }
+        }
+        when (val episodes = root?.get("episodes")) {
+            is JsonObject -> episodes.forEach { (season, list) -> read(list, season.toIntOrNull()) }
+            is JsonArray -> episodes.forEachIndexed { i, list -> read(list, i + 1) }
+            else -> {}
+        }
+        return ShowDetails(
+            plot = info.str("plot") ?: info.str("description"),
+            genre = info.str("genre"),
+            cast = info.str("cast"),
+            director = info.str("director"),
+            releaseDate = info.str("releaseDate") ?: info.str("releasedate") ?: info.str("release_date"),
+            rating = info.str("rating")?.takeIf { it != "0" },
+            backdrop = info.firstStr("backdrop_path") ?: info.str("cover"),
+            trailer = Trailers.youtubeId(info.str("youtube_trailer")),
+            seasons = bySeason.map { (season, list) -> season to list.sortedBy { it.number } },
+        )
     }
 
     fun parseDetails(body: String): MovieDetails {
@@ -298,8 +383,10 @@ class XtreamClient(
         XtreamParser.parseCategories(get(XtreamUrls.api(c, "get_vod_categories")))
 
     /** Every movie on the account, in one request. */
-    suspend fun allMovies(c: Credentials): List<Movie> = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(XtreamUrls.api(c, "get_vod_streams"))
+    suspend fun allMovies(c: Credentials): List<Movie> = list(XtreamUrls.api(c, "get_vod_streams"))
+
+    private suspend fun list(url: HttpUrl): List<Movie> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url)
             .header("User-Agent", "FireTvMovies/0.2").build()
         try {
             http.newCall(request).execute().use { resp ->
@@ -319,6 +406,15 @@ class XtreamClient(
         val parsed = url.toHttpUrlOrNull() ?: throw XtreamException("Bad address: $url")
         return get(parsed)
     }
+
+    suspend fun showCategories(c: Credentials): List<Category> =
+        XtreamParser.parseCategories(get(XtreamUrls.api(c, "get_series_categories")))
+
+    /** Every show on the account, in one request. */
+    suspend fun allShows(c: Credentials): List<Movie> = list(XtreamUrls.api(c, "get_series"))
+
+    suspend fun show(c: Credentials, seriesId: Int): ShowDetails =
+        XtreamParser.parseShow(get(XtreamUrls.api(c, "get_series_info", mapOf("series_id" to seriesId.toString()))))
 
     suspend fun details(c: Credentials, streamId: Int): MovieDetails =
         XtreamParser.parseDetails(get(XtreamUrls.api(c, "get_vod_info", mapOf("vod_id" to streamId.toString()))))

@@ -61,6 +61,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.example.firetvmovies.AppViewModel
 import com.example.firetvmovies.BuildConfig
+import com.example.firetvmovies.HomeRow
 import com.example.firetvmovies.Section
 import com.example.firetvmovies.data.ConfigStore
 import com.example.firetvmovies.data.Movie
@@ -85,11 +86,18 @@ fun MainScreen(vm: AppViewModel) {
         Sidebar(vm, selectedItem)
         Box(Modifier.weight(1f).fillMaxHeight().padding(start = 32.dp, end = 24.dp, top = 24.dp)) {
             when (val s = vm.section) {
-                Section.Home -> HomeSection(vm, lastOpened)
+                Section.Home -> HomeSection(vm, vm.homeRows, lastOpened)
+                Section.ShowsHome -> HomeSection(vm, vm.showHomeRows, lastOpened)
+                is Section.ShowCategory -> GridSection(
+                    vm, s.name, "showcat:${s.name}", vm.showsIn(s.name), lastOpened,
+                    empty = "No shows in this category.", noun = "shows",
+                )
                 Section.Search -> SearchSection(vm, lastOpened)
                 Section.Favorites -> GridSection(
-                    vm, "Favourites", "favorites", vm.favoriteMovies(), lastOpened,
-                    empty = "Nothing here yet. Open a movie and choose Favourite.",
+                    vm, "Favourites", "favorites",
+                    if (vm.showsMode) vm.favoriteShows() + vm.favoriteMovies() else vm.favoriteMovies() + vm.favoriteShows(),
+                    lastOpened,
+                    empty = "Nothing here yet. Open a movie or a show and choose Favourite.", noun = "titles",
                 )
                 is Section.CategoryView -> GridSection(
                     vm, s.name, "category:${s.name}", vm.moviesIn(s.name), lastOpened,
@@ -136,6 +144,7 @@ private fun Sidebar(vm: AppViewModel, selectedItem: FocusRequester) {
             val fixed = buildList {
                 if (vm.active != null) {
                     add("Home" to Section.Home)
+                    if (vm.shows.isNotEmpty()) add("TV Shows" to Section.ShowsHome)
                     add("Search" to Section.Search)
                     add("Favourites" to Section.Favorites)
                 }
@@ -145,7 +154,7 @@ private fun Sidebar(vm: AppViewModel, selectedItem: FocusRequester) {
             items(fixed, key = { "menu:${it.first}" }) { (label, target) ->
                 MenuItem(label, vm.section == target, selectedItem) { vm.select(target) }
             }
-            if (vm.lists.isNotEmpty() && vm.active != null) {
+            if (vm.lists.isNotEmpty() && vm.active != null && !vm.showsMode) {
                 item(key = "label:playlists") {
                     Text(
                         "PLAYLISTS", style = MaterialTheme.typography.labelSmall, color = Dim,
@@ -157,16 +166,17 @@ private fun Sidebar(vm: AppViewModel, selectedItem: FocusRequester) {
                     MenuItem(list.name, vm.section == target, selectedItem) { vm.select(target) }
                 }
             }
-            if (vm.categories.isNotEmpty()) {
+            val menuCategories = if (vm.showsMode) vm.showCategories else vm.categories
+            if (menuCategories.isNotEmpty()) {
                 item(key = "label:categories") {
                     Text(
-                        "CATEGORIES", style = MaterialTheme.typography.labelSmall, color = Dim,
+                        if (vm.showsMode) "TV SHOW CATEGORIES" else "CATEGORIES", style = MaterialTheme.typography.labelSmall, color = Dim,
                         modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                     )
                 }
             }
-            items(vm.categories, key = { "category:${it.name}" }) { category ->
-                val target = Section.CategoryView(category.name)
+            items(menuCategories, key = { (if (vm.showsMode) "showcat:" else "category:") + it.name }) { category ->
+                val target = if (vm.showsMode) Section.ShowCategory(category.name) else Section.CategoryView(category.name)
                 MenuItem(category.name, vm.section == target, selectedItem) { vm.select(target) }
             }
         }
@@ -186,8 +196,8 @@ private fun MenuItem(label: String, selected: Boolean, selectedItem: FocusReques
 // ---------- Home ----------
 
 @Composable
-private fun HomeSection(vm: AppViewModel, lastOpened: FocusRequester) {
-    if (vm.homeRows.isEmpty()) {
+private fun HomeSection(vm: AppViewModel, rows: List<HomeRow>, lastOpened: FocusRequester) {
+    if (rows.isEmpty()) {
         CatalogMessage(vm, "Pick a category on the left to start browsing.")
         return
     }
@@ -196,14 +206,14 @@ private fun HomeSection(vm: AppViewModel, lastOpened: FocusRequester) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(vm.homeRows, key = { it.id }) { row ->
+        items(rows, key = { it.id }) { row ->
             Column {
                 Text(row.title, style = MaterialTheme.typography.titleMedium)
                 LazyRow(
                     contentPadding = PaddingValues(start = 8.dp, end = 24.dp, top = 14.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    items(row.movies, key = { it.streamId }) { movie ->
+                    items(row.movies, key = { it.key }) { movie ->
                         Poster(vm, movie, row.id, lastOpened, Modifier.width(108.dp))
                     }
                 }
@@ -222,10 +232,11 @@ private fun GridSection(
     movies: List<Movie>,
     lastOpened: FocusRequester,
     empty: String,
+    noun: String = "movies",
 ) {
     Column(Modifier.fillMaxSize()) {
         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (movies.isNotEmpty()) Text("${movies.size} movies", style = MaterialTheme.typography.bodySmall, color = Dim)
+        if (movies.isNotEmpty()) Text("${movies.size} $noun", style = MaterialTheme.typography.bodySmall, color = Dim)
         Spacer(Modifier.height(8.dp))
         if (movies.isEmpty()) CatalogMessage(vm, empty) else MovieGrid(vm, rowId, movies, lastOpened)
     }
@@ -240,13 +251,13 @@ private fun MovieGrid(vm: AppViewModel, rowId: String, movies: List<Movie>, last
         verticalArrangement = Arrangement.spacedBy(22.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(movies, key = { it.streamId }) { movie -> Poster(vm, movie, rowId, lastOpened) }
+        items(movies, key = { it.key }) { movie -> Poster(vm, movie, rowId, lastOpened) }
     }
 }
 
 @Composable
 private fun Poster(vm: AppViewModel, movie: Movie, rowId: String, lastOpened: FocusRequester, modifier: Modifier = Modifier) {
-    val isLastOpened = vm.lastOpenedKey == "$rowId:${movie.streamId}"
+    val isLastOpened = vm.lastOpenedKey == "$rowId:${movie.key}"
     val progress = vm.progressOf(movie)
     Column(if (isLastOpened) modifier.focusRequester(lastOpened) else modifier) {
         Card(
@@ -306,7 +317,11 @@ private fun SearchSection(vm: AppViewModel, lastOpened: FocusRequester) {
                 field = it
                 if (it.text != vm.query) vm.search(it.text)
             },
-            label = { androidx.compose.material3.Text("Search ${vm.filmCount} movies") },
+            label = {
+                androidx.compose.material3.Text(
+                    "Search ${vm.filmCount} movies" + if (vm.shows.isEmpty()) "" else " and ${vm.shows.size} shows",
+                )
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
             colors = OutlinedTextFieldDefaults.colors(
@@ -430,6 +445,9 @@ private fun SettingsSection(vm: AppViewModel) {
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(vm.catalogUpdatedAt))
             } else "never"
             Text("${vm.filmCount} movies in ${vm.categories.size} categories. Last updated: $updated.", color = Dim)
+            if (vm.shows.isNotEmpty()) {
+                Text("${vm.shows.size} TV shows in ${vm.showCategories.size} categories.", color = Dim)
+            }
             if (vm.filmCount < vm.movies.size) {
                 Text("${vm.movies.size - vm.filmCount} extra copies are grouped under their movie.", color = Dim)
             }

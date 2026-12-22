@@ -146,7 +146,7 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
 
 /** What the AI reported, shown beside the film's own details. */
 @Composable
-private fun AiPanel(vm: AppViewModel, modifier: Modifier) {
+internal fun AiPanel(vm: AppViewModel, modifier: Modifier) {
     val verdict = vm.aiVerdict
     val error = vm.aiError
     if (verdict == null && error == null && !vm.aiBusy) return
@@ -179,7 +179,7 @@ private fun AiPanel(vm: AppViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun Credit(label: String, value: String) {
+internal fun Credit(label: String, value: String) {
     Text(
         "$label: $value",
         style = MaterialTheme.typography.bodySmall,

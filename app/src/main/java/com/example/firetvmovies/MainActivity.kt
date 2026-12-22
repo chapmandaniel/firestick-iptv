@@ -20,6 +20,7 @@ import com.example.firetvmovies.ui.LoginScreen
 import com.example.firetvmovies.ui.MainScreen
 import com.example.firetvmovies.ui.PasswordScreen
 import com.example.firetvmovies.ui.PlayerScreen
+import com.example.firetvmovies.ui.ShowScreen
 import com.example.firetvmovies.ui.TrailerScreen
 
 val Background = Color(0xFF0E1016)
@@ -59,7 +60,8 @@ class MainActivity : ComponentActivity() {
                             // Keeps scroll positions while a movie is open.
                             Screen.Main -> stateHolder.SaveableStateProvider("main") { MainScreen(vm) }
                             is Screen.Details -> DetailsScreen(vm, screen.movie)
-                            is Screen.Player -> PlayerScreen(vm, screen.movie, screen.url, screen.startAt)
+                            is Screen.Show -> ShowScreen(vm, screen.movie)
+                            is Screen.Player -> PlayerScreen(vm, screen.movie, screen.url, screen.startAt, screen.episode)
                             is Screen.Trailer -> TrailerScreen(vm, screen.movie, screen.videoId)
                         }
                     }

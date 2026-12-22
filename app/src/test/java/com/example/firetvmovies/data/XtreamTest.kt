@@ -128,4 +128,29 @@ class XtreamTest {
             Trailers.url(null, "Tom & Jerry", "2021"),
         )
     }
+
+    @Test
+    fun `shows and their episodes are read however the provider shapes them`() {
+        val shows = XtreamParser.parseMovies("""[{"series_id":7,"name":"A Show","cover":"http://x/c.jpg","category_id":"9",
+            "last_modified":"1700000001","rating":"8"},{"stream_id":3,"name":"A Film","container_extension":"mkv"}]""")
+        assertEquals(listOf(true, false), shows.map { it.isSeries })
+        assertEquals("http://x/c.jpg", shows[0].poster)
+        assertEquals(1700000001L, shows[0].added)
+        assertEquals(listOf("s7", "m3"), shows.map { it.key })
+        // What is saved on the device reads back the same.
+        val out = java.io.StringWriter()
+        XtreamParser.writeMovies(shows, out)
+        assertEquals(shows, XtreamParser.parseMovies(out.toString()))
+
+        // Seasons as a list of lists, numbers as text, missing fields.
+        val show = XtreamParser.parseShow("""{"info":[],"episodes":[[{"id":"11","title":"One"},{"id":"12"}],[{"id":13,"episode_num":"4"}]]}""")
+        assertEquals(listOf(1, 2), show.seasons.map { it.first })
+        assertEquals(listOf("S1 E1", "S1 E2", "S2 E4"), show.episodes.map { it.label })
+        assertEquals(listOf("One", "Episode 2", "Episode 4"), show.episodes.map { it.title })
+        assertEquals(0, XtreamParser.parseShow("""{"info":{"name":"x"}}""").seasons.size)
+        assertEquals(0, XtreamParser.parseShow("[]").seasons.size)
+
+        val c = Credentials("http://host:8080", "u", "p")
+        assertEquals("http://host:8080/series/u/p/12.mkv", XtreamUrls.episodeStream(c, 12, "mkv"))
+    }
 }

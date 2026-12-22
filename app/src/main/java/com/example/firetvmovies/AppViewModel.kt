@@ -30,6 +30,9 @@ import com.example.firetvmovies.data.NameMatcher
 import com.example.firetvmovies.data.Playlist
 import com.example.firetvmovies.data.Progress
 import com.example.firetvmovies.data.TitleCleaner
+import com.example.firetvmovies.data.Episode
+import com.example.firetvmovies.data.ShowDetails
+import com.example.firetvmovies.data.ShowProgress
 import com.example.firetvmovies.data.TitleMatcher
 import com.example.firetvmovies.data.Trailers
 import com.example.firetvmovies.data.UpdateInfo
@@ -53,7 +56,10 @@ sealed interface Screen {
     data class Password(val playlist: Playlist) : Screen
     data object Main : Screen
     data class Details(val movie: Movie) : Screen
-    data class Player(val movie: Movie, val url: String, val startAt: Long) : Screen
+    /** A TV show's page, with its seasons and episodes. */
+    data class Show(val movie: Movie) : Screen
+    /** Playing a movie, or one episode of the show in [movie]. */
+    data class Player(val movie: Movie, val url: String, val startAt: Long, val episode: Episode? = null) : Screen
     /** A trailer playing inside the app. */
     data class Trailer(val movie: Movie, val videoId: String) : Screen
 }
@@ -65,6 +71,9 @@ sealed interface Section {
     data class CategoryView(val name: String) : Section
     /** A curated playlist from config/lists/. */
     data class ListView(val id: String) : Section
+    /** The front page of the TV shows side of the app. */
+    data object ShowsHome : Section
+    data class ShowCategory(val name: String) : Section
     data object Playlists : Section
     data object Settings : Section
 }
@@ -144,6 +153,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var progress by mutableStateOf<Map<Int, Progress>>(emptyMap())
         private set
+
+    // TV shows
+    var shows by mutableStateOf<List<Movie>>(emptyList())
+        private set
+    var showCategories by mutableStateOf<List<DisplayCategory>>(emptyList())
+        private set
+    var showHomeRows by mutableStateOf<List<HomeRow>>(emptyList())
+        private set
+    /** True while the menu lists TV show categories in place of the movie ones. */
+    var showsMode by mutableStateOf(false)
+        private set
+    var showFavorites by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    var showProgress by mutableStateOf<Map<Int, ShowProgress>>(emptyMap())
+        private set
+    var watchedEpisodes by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    /** The seasons and episodes of the show whose page is open. */
+    var show by mutableStateOf<ShowDetails?>(null)
+        private set
+    var showBusy by mutableStateOf(false)
+        private set
+    var showError by mutableStateOf<String?>(null)
+        private set
+    private var rawShowCategories: List<Category> = emptyList()
+    private var rawShows: List<Movie> = emptyList()
+    private var showById: Map<Int, Movie> = emptyMap()
+    private var showOriginalNames: Map<Int, String> = emptyMap()
+    private val showCategoryMovies = HashMap<String, List<Movie>>()
+    private var showsJob: Job? = null
 
     // Search
     var query by mutableStateOf("")
@@ -283,16 +322,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // The provider's own title still has the year that clean-up removes from the name on screen.
-        val original = TitleMatcher.key(originalNames[movie.streamId] ?: movie.name)
-        val year = details?.releaseDate?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
-            ?: original.year?.toString()
-        val cacheKey = "${config.aiModel}|${groupOf[movie.streamId] ?: movie.streamId}"
+        val year = yearOf(movie)
+        val cacheKey = "${config.aiModel}|" + if (movie.isSeries) movie.key else (groupOf[movie.streamId] ?: movie.streamId)
         aiAnswers[cacheKey]?.let { aiVerdict = it; aiError = null; return }
         aiBusy = true
         aiError = null
         aiJob = viewModelScope.launch {
             try {
-                val verdict = AiClient.ask(key, config.aiModel, config.aiWebSearch, movie.name, year)
+                val verdict = AiClient.ask(key, config.aiModel, config.aiWebSearch, movie.name, year, movie.isSeries)
                 aiAnswers[cacheKey] = verdict
                 aiVerdict = verdict
             } catch (e: CancellationException) {
@@ -305,6 +342,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The year a film or show came out: from its page when that says, else from the provider's title. */
+    private fun yearOf(movie: Movie): String? {
+        val date = if (movie.isSeries) show?.releaseDate else details?.releaseDate
+        val names = if (movie.isSeries) showOriginalNames else originalNames
+        return date?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+            ?: TitleMatcher.key(names[movie.streamId] ?: movie.name).year?.toString()
+    }
+
+    private fun trailerOf(movie: Movie): String? =
+        if (movie.isSeries) show?.trailer else details?.trailer?.takeIf { movie.streamId == detailsMovie?.streamId }
+
+    private fun pageFor(movie: Movie): Screen = if (movie.isSeries) Screen.Show(movie) else Screen.Details(movie)
+
     // ---------- Trailer ----------
 
     var trailerError by mutableStateOf<String?>(null)
@@ -315,7 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * that, the YouTube app is opened on a search for it.
      */
     fun watchTrailer(movie: Movie) {
-        val id = details?.trailer?.takeIf { movie.streamId == detailsMovie?.streamId }
+        val id = trailerOf(movie)
         if (id != null) {
             trailerError = null
             screen = Screen.Trailer(movie, id)
@@ -324,10 +374,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the film's trailer in the device's YouTube app, or failing that in whatever opens web links. */
     fun openTrailerInYouTube(movie: Movie) {
-        val original = TitleMatcher.key(originalNames[movie.streamId] ?: movie.name)
-        val year = details?.releaseDate?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
-            ?: original.year?.toString()
-        val uri = android.net.Uri.parse(Trailers.url(details?.trailer, movie.name, year))
+        val uri = android.net.Uri.parse(Trailers.url(trailerOf(movie), movie.name, yearOf(movie)))
         val app = getApplication<Application>()
         // Fire TV's YouTube app first, then Android TV's and the phone one, then anything that takes the link.
         for (pkg in listOf("com.amazon.firetv.youtube", "com.google.android.youtube.tv", "com.google.android.youtube", null)) {
@@ -590,6 +637,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun forget(p: Playlist) {
         if (p.id == Accounts.DEVICE_ID) accounts.removeDevice() else accounts.forgetPassword(p.id)
         CatalogCache(getApplication(), p.id).clear()
+        CatalogCache(getApplication(), p.id, "shows_").clear()
         rebuildPlaylists()
         if (active?.id == p.id) {
             val next = playlists.firstOrNull { hasPassword(it) }
@@ -606,6 +654,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         favorites = lib.favorites()
         watched = lib.watched()
         progress = lib.progress()
+        showFavorites = lib.showFavorites()
+        showProgress = lib.showProgress()
+        watchedEpisodes = lib.watchedEpisodes()
+        showsMode = false
         clearCatalog()
         query = ""
         searchResults = emptyList()
@@ -613,10 +665,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         section = Section.Home
         screen = Screen.Main
         loadCatalog(force = false)
+        loadShows(force = false)
     }
 
     private fun deactivate() {
         catalogJob?.cancel()
+        showsJob?.cancel()
         active = null
         library = null
         clearCatalog()
@@ -632,6 +686,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearCatalog() {
         rawCategories = emptyList()
         rawMovies = emptyList()
+        rawShowCategories = emptyList()
+        rawShows = emptyList()
         catalogUpdatedAt = 0
         loadError = null
         loading = false
@@ -639,7 +695,97 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rebuildCatalogView()
     }
 
-    fun refreshCatalog() = loadCatalog(force = true)
+    fun refreshCatalog() {
+        loadCatalog(force = true)
+        loadShows(force = true)
+    }
+
+    /**
+     * Loads the account's TV shows beside its movies. An account without any, or a server that
+     * fails here, only means the TV Shows entry stays out of the menu.
+     */
+    private fun loadShows(force: Boolean) {
+        val playlist = active ?: return
+        val c = credentials(playlist) ?: return
+        showsJob?.cancel()
+        showsJob = viewModelScope.launch {
+            val cache = CatalogCache(getApplication(), playlist.id, "shows_")
+            if (rawShows.isEmpty()) {
+                val cached = withContext(Dispatchers.IO) { cache.load() }
+                if (cached != null && cached.second.isNotEmpty()) {
+                    rawShowCategories = cached.first
+                    rawShows = cached.second
+                    rebuildShows()
+                }
+            }
+            val ageHours = (System.currentTimeMillis() - cache.savedAt()) / 3_600_000.0
+            if (!force && rawShows.isNotEmpty() && ageHours < config.catalogRefreshHours) return@launch
+            try {
+                val freshCategories = client.showCategories(c)
+                val fresh = client.allShows(c).filter { it.isSeries }
+                rawShowCategories = freshCategories
+                rawShows = fresh
+                rebuildShows()
+                withContext(Dispatchers.IO) { cache.save(freshCategories, fresh) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The shows already on screen, if any, stay.
+            }
+        }
+    }
+
+    /** Applies the same category and title rules to the shows as to the movies. */
+    private fun rebuildShows() {
+        val shown = CategoryRules.apply(rawShowCategories, config)
+        val hiddenIds = rawShowCategories.mapTo(HashSet()) { it.id } - shown.flatMapTo(HashSet()) { it.ids }
+        val cleaner = TitleCleaner(config.titleCleanup)
+        val hiddenTitles = NameMatcher(config.hideTitles)
+        val cleaned = rawShows.mapNotNull { m ->
+            if (m.categoryId in hiddenIds) return@mapNotNull null
+            if (!hiddenTitles.isEmpty && hiddenTitles.matches(m.name)) return@mapNotNull null
+            val name = cleaner.clean(m.name)
+            if (name == m.name) m else m.copy(name = name)
+        }
+        val used = cleaned.mapNotNullTo(HashSet()) { it.categoryId }
+        shows = cleaned
+        showById = cleaned.associateBy { it.streamId }
+        showOriginalNames = rawShows.associate { it.streamId to it.name }
+        showCategories = shown.filter { c -> c.ids.any { it in used } }
+        showCategoryMovies.clear()
+        val s = section
+        if (s is Section.ShowCategory && showCategories.none { it.name == s.name }) section = Section.ShowsHome
+        if (cleaned.isEmpty() && showsMode) {
+            showsMode = false
+            if (section == Section.ShowsHome) section = Section.Home
+        }
+        rebuildShowHome()
+        if (query.isNotBlank()) runSearch(immediate = true)
+    }
+
+    fun showsIn(categoryName: String): List<Movie> = showCategoryMovies.getOrPut(categoryName) {
+        val ids = showCategories.firstOrNull { it.name == categoryName }?.ids ?: return@getOrPut emptyList()
+        shows.filter { it.categoryId in ids }
+    }
+
+    fun favoriteShows(): List<Movie> = showFavorites.mapNotNull { showById[it] }
+
+    private fun rebuildShowHome() {
+        val limit = config.rowLimit
+        val rows = ArrayList<HomeRow>()
+        rows += HomeRow(
+            "shows-continue", "Continue Watching",
+            showProgress.entries.sortedByDescending { it.value.updatedAt }.mapNotNull { showById[it.key] }.take(limit),
+        )
+        rows += HomeRow("shows-favorites", "Favourite Shows", favoriteShows().take(limit))
+        if (shows.any { it.added > 0 }) {
+            rows += HomeRow("shows-recent", "Recently Updated", shows.sortedByDescending { it.added }.take(limit))
+        }
+        for (category in showCategories.take(12)) {
+            rows += HomeRow("showcat:${category.name}", category.name, showsIn(category.name).take(limit))
+        }
+        showHomeRows = rows.filter { it.movies.isNotEmpty() }
+    }
 
     private fun loadCatalog(force: Boolean) {
         val playlist = active ?: return
@@ -728,7 +874,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s is Section.CategoryView && categories.none { it.name == s.name }) section = Section.Home
         rebuildHome()
         rebuildLists()
-        if (query.isNotBlank()) runSearch(immediate = true)
+        rebuildShows()
     }
 
     fun moviesIn(categoryName: String): List<Movie> = categoryMovies.getOrPut(categoryName) {
@@ -763,15 +909,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return copies(movie).map { Version(it, originalNames[it.streamId] ?: it.name, names[it.categoryId] ?: "") }
     }
 
-    fun isFavorite(movie: Movie): Boolean = copies(movie).any { it.streamId in favorites }
+    fun isFavorite(movie: Movie): Boolean =
+        if (movie.isSeries) movie.streamId in showFavorites else copies(movie).any { it.streamId in favorites }
 
-    fun isWatched(movie: Movie): Boolean = copies(movie).any { it.streamId in watched }
+    fun isWatched(movie: Movie): Boolean = !movie.isSeries && copies(movie).any { it.streamId in watched }
 
     /** The copy of this film that was being watched most recently, if any. */
     fun inProgress(movie: Movie): Movie? =
         copies(movie).filter { it.streamId in progress }.maxByOrNull { progress.getValue(it.streamId).updatedAt }
 
-    fun progressOf(movie: Movie): Progress? = inProgress(movie)?.let { progress[it.streamId] }
+    fun progressOf(movie: Movie): Progress? =
+        if (movie.isSeries) showProgress[movie.streamId]?.takeIf { it.position > 0 }
+            ?.let { Progress(it.position, it.duration, it.updatedAt) }
+        else inProgress(movie)?.let { progress[it.streamId] }
 
     private fun rebuildHome() {
         val limit = config.rowLimit
@@ -810,23 +960,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Navigation ----------
 
     fun select(s: Section) {
+        when (s) {
+            Section.ShowsHome, is Section.ShowCategory -> showsMode = true
+            Section.Home, is Section.CategoryView, is Section.ListView -> showsMode = false
+            else -> {}
+        }
         lastOpenedKey = null
         section = s
     }
 
     fun openDetails(movie: Movie, rowId: String) {
         val c = credentials() ?: return
-        lastOpenedKey = "$rowId:${movie.streamId}"
+        lastOpenedKey = "$rowId:${movie.key}"
         details = null
-        detailsBusy = true
+        detailsBusy = !movie.isSeries
         aiJob?.cancel()
         aiBusy = false
         aiVerdict = null
         aiError = null
         trailerError = null
         detailsMovie = movie
-        screen = Screen.Details(movie)
         detailsJob?.cancel()
+        if (movie.isSeries) {
+            show = null
+            showError = null
+            showBusy = true
+            screen = Screen.Show(movie)
+            detailsJob = viewModelScope.launch {
+                try {
+                    show = client.show(c, movie.streamId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showError = "The episodes couldn't be loaded (${e.message})."
+                }
+                showBusy = false
+            }
+            return
+        }
+        screen = Screen.Details(movie)
         detailsJob = viewModelScope.launch {
             try {
                 details = client.details(c, movie.streamId)
@@ -849,18 +1021,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Returns true if the back press was handled inside the app. */
     fun back(): Boolean = when (val s = screen) {
-        is Screen.Player -> { screen = Screen.Details(detailsMovie ?: s.movie); true }
-        is Screen.Trailer -> { screen = Screen.Details(detailsMovie ?: s.movie); true }
-        is Screen.Details -> { screen = Screen.Main; true }
+        is Screen.Player -> { screen = pageFor(detailsMovie ?: s.movie); true }
+        is Screen.Trailer -> { screen = pageFor(detailsMovie ?: s.movie); true }
+        is Screen.Details, is Screen.Show -> { screen = Screen.Main; true }
         is Screen.Password -> { screen = Screen.Main; true }
         Screen.Login -> if (playlists.isNotEmpty()) { screen = Screen.Main; true } else false
-        Screen.Main -> if (section != Section.Home && active != null) { select(Section.Home); true } else false
+        Screen.Main -> when {
+            active == null || section == Section.Home -> false
+            section is Section.ShowCategory -> { select(Section.ShowsHome); true }
+            else -> { select(Section.Home); true }
+        }
+    }
+
+    // ---------- Episodes ----------
+
+    /** The episode to carry on with: the bookmarked one, or the first. */
+    fun currentEpisode(movie: Movie): Episode? {
+        val all = show?.episodes ?: return null
+        val mark = showProgress[movie.streamId]
+        return all.firstOrNull { it.id == mark?.episodeId } ?: all.firstOrNull()
+    }
+
+    /** How far into this episode the viewer got, if it is the bookmarked one. */
+    fun episodePosition(movie: Movie, episode: Episode): Long =
+        showProgress[movie.streamId]?.takeIf { it.episodeId == episode.id }?.position ?: 0L
+
+    fun playEpisode(movie: Movie, episode: Episode, fromStart: Boolean = false) {
+        val c = credentials() ?: return
+        val startAt = if (fromStart) 0L else episodePosition(movie, episode)
+        screen = Screen.Player(movie, XtreamUrls.episodeStream(c, episode.id, episode.extension), startAt, episode)
+    }
+
+    private fun nextEpisode(episode: Episode): Episode? {
+        val all = show?.episodes ?: return null
+        val at = all.indexOfFirst { it.id == episode.id }
+        return if (at < 0) null else all.getOrNull(at + 1)
+    }
+
+    /** Called when an episode plays to its end: the next one starts, or the show's page returns. */
+    fun episodeEnded(movie: Movie, episode: Episode) {
+        val next = nextEpisode(episode)
+        if (next != null) playEpisode(movie, next, fromStart = true) else back()
+    }
+
+    fun saveEpisodePosition(movie: Movie, episode: Episode, positionMs: Long, durationMs: Long) {
+        val finished = durationMs > 0 && positionMs > durationMs * 0.95
+        val now = System.currentTimeMillis()
+        val mark = if (finished) {
+            watchedEpisodes = watchedEpisodes + episode.id
+            library?.saveWatchedEpisodes(watchedEpisodes)
+            // The bookmark moves on to the next episode; after the last one there is nothing to continue.
+            nextEpisode(episode)?.let { ShowProgress(it.id, it.season, it.number, 0, 0, now) }
+        } else ShowProgress(episode.id, episode.season, episode.number, positionMs, durationMs, now)
+        showProgress = if (mark == null) showProgress - movie.streamId else showProgress + (movie.streamId to mark)
+        library?.saveShowProgress(movie.streamId, mark)
+        rebuildShowHome()
+    }
+
+    fun toggleEpisodeWatched(episode: Episode) {
+        watchedEpisodes = if (episode.id in watchedEpisodes) watchedEpisodes - episode.id else watchedEpisodes + episode.id
+        library?.saveWatchedEpisodes(watchedEpisodes)
     }
 
     // ---------- Favourites, watched, progress ----------
 
     fun toggleFavorite(movie: Movie) {
         val id = movie.streamId
+        if (movie.isSeries) {
+            showFavorites = if (id in showFavorites) showFavorites - id else linkedSetOf(id).apply { addAll(showFavorites) }
+            library?.saveShowFavorites(showFavorites)
+            rebuildShowHome()
+            return
+        }
         // A favourite is the film, whichever copy was marked. Newest favourite first.
         favorites = if (isFavorite(movie)) favorites - copies(movie).mapTo(HashSet()) { it.streamId }
         else linkedSetOf(id).apply { addAll(favorites) }
@@ -921,13 +1153,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val all = movies
+        val allShows = shows
+        val showsFirst = showsMode
         searchJob = viewModelScope.launch {
             if (!immediate) delay(250) // wait for typing to pause
             searchResults = withContext(Dispatchers.Default) {
-                collapse(all.filter { m ->
+                fun List<Movie>.matching() = filter { m ->
                     val name = m.name.lowercase()
                     words.all { it in name }
-                }).take(120)
+                }
+                val films = collapse(all.matching()).take(120)
+                val series = allShows.matching().take(60)
+                if (showsFirst) series + films else films + series
             }
         }
     }

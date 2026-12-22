@@ -25,10 +25,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.example.firetvmovies.AppViewModel
+import com.example.firetvmovies.data.Episode
 import com.example.firetvmovies.data.Movie
 
 @Composable
-fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String, startAt: Long) {
+fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String, startAt: Long, episode: Episode? = null) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -47,9 +48,18 @@ fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String, startAt: Long) {
             }
         }
         player.addListener(listener)
+        // An episode that plays to its end hands over to the next one.
+        val ended = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && episode != null) vm.episodeEnded(movie, episode)
+            }
+        }
+        player.addListener(ended)
         onDispose {
             val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-            vm.savePosition(movie.streamId, player.currentPosition, duration)
+            if (episode != null) vm.saveEpisodePosition(movie, episode, player.currentPosition, duration)
+            else vm.savePosition(movie.streamId, player.currentPosition, duration)
+            player.removeListener(ended)
             player.removeListener(listener)
             player.release()
         }

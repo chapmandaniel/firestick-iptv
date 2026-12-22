@@ -74,6 +74,10 @@ class AppFlowTest {
         return Buffer().write(out.toByteArray())
     }
 
+    /** Whether the pretend provider has TV shows as well as movies. */
+    @Volatile
+    private var withShows = false
+
     private val aiRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     @Before
@@ -149,6 +153,18 @@ class AppFlowTest {
                         "director":"Dee Rector","releasedate":"2021-05-01","duration":"01:52:00","rating":"7.1",
                         "backdrop_path":["$base/img/backdrop/3.png"],
                         "youtube_trailer":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"},"movie_data":{"container_extension":"mkv"}}"""
+                    "get_series_categories" -> if (!withShows) "[]" else
+                        """[{"category_id":"50","category_name":"Reality"},{"category_id":"51","category_name":"Adult Shows"}]"""
+                    "get_series" -> if (!withShows) "[]" else (1..6).map { i ->
+                        """{"series_id":$i,"name":"Island Show $i [4K]","cover":"$base/img/${40 + i}.png","rating":"8.$i",
+                           "category_id":"50","last_modified":"${1700000000 + i}"}"""
+                    }.plus("""{"series_id":101,"name":"Hidden Show","category_id":"51"}""").joinToString(",", "[", "]")
+                    "get_series_info" -> """{"info":{"name":"Island Show 6","plot":"Ten strangers share one island.","genre":"Reality",
+                        "cast":"Host Person","releaseDate":"2019-03-04","rating":"8.6","youtube_trailer":"dQw4w9WgXcQ"},
+                        "episodes":{"1":[
+                          {"id":"9001","episode_num":1,"title":"Arrival","container_extension":"mkv","season":1,"info":{"duration":"00:42:00"}},
+                          {"id":"9002","episode_num":"2","title":"First Vote","container_extension":"mp4","season":1,"info":[]}],
+                        "2":[{"id":"9003","episode_num":1,"title":"New Faces","container_extension":"mkv","season":2}]}}"""
                     else -> "[]"
                 }
                 return MockResponse().setBody(body)
@@ -158,12 +174,27 @@ class AppFlowTest {
         ConfigStore.remoteUrl = "http://${server.hostName}:${server.port}/config.json"
         com.example.firetvmovies.data.Updater.infoUrl = "http://${server.hostName}:${server.port}/version.json"
         com.example.firetvmovies.data.AiClient.endpoint = "http://${server.hostName}:${server.port}/ai"
+        // The framework keeps one view-model factory for the whole run, holding the first test's
+        // application. Without this, a later test's screens would read the first test's saved data.
+        androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java.declaredFields
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java }
+            .forEach { it.isAccessible = true; it.set(null, null) }
         context.getSharedPreferences("account", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("ai", Context.MODE_PRIVATE).edit().clear().commit()
+        // Nothing an earlier test saved may decide what this one opens on.
+        context.getSharedPreferences("library_device", Context.MODE_PRIVATE).edit().clear().commit()
+        context.filesDir.listFiles()?.forEach { it.deleteRecursively() }
     }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        // A sign-in saved by one test must not be waiting for the next.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        for (name in listOf("account", "ai", "library_device", "library_second-box")) {
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+        server.shutdown()
+    }
 
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
 
@@ -320,6 +351,97 @@ class AppFlowTest {
         val saved = context.getSharedPreferences("account", Context.MODE_PRIVATE)
         assertEquals("http://${server.hostName}:${server.port}", saved.getString("server", null))
         assertEquals("secret", saved.getString("pw_second-box", null))
+    }
+
+    @Test
+    fun tvShowsHaveTheirOwnSideWithSeasonsEpisodesAndABookmark() {
+        withShows = true
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor("Sign in to your IPTV account")
+            compose.onNodeWithText("Server", substring = true).performTextInput("${server.hostName}:${server.port}")
+            compose.onNodeWithText("Username").performTextInput("me")
+            compose.onNodeWithText("Password").performTextInput("secret")
+            click("Sign in")
+            waitFor("Recently Added")
+            waitFor("TV Shows")
+
+            // The shows side: its own rows and categories, with the movie rules applied to them.
+            click("TV Shows")
+            waitFor("Recently Updated")
+            waitFor("TV SHOW CATEGORIES")
+            menu("Reality").assertExists()
+            compose.onAllNodesWithText("Adult Shows").assertCountEquals(0)
+            compose.onAllNodesWithText("Hidden Show").assertCountEquals(0)
+            compose.onAllNodesWithText("Island Show 6").onFirst().assertIsDisplayed()
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/9-shows-home.png")
+
+            // A show's page lists its seasons and episodes.
+            click("Reality")
+            waitFor("6 shows")
+            click("Island Show 6")
+            waitFor("Ten strangers share one island.")
+            waitFor("1. Arrival")
+            compose.onNodeWithText("Play S1 E1").assertIsFocused()
+            compose.onNodeWithText("2. First Vote").assertIsDisplayed()
+            compose.onAllNodesWithText("1. New Faces").assertCountEquals(0)
+            compose.onNodeWithText("2019   •   2 seasons   •   ★ 8.6   •   Reality").assertIsDisplayed()
+            pause()
+            compose.onRoot().captureRoboImage("build/screens/10-show.png")
+            click("Season 2")
+            waitFor("1. New Faces")
+            click("Season 1")
+            click("♡ Favourite")
+            waitFor("♥ In favourites")
+
+            val vm = scenario.viewModel()
+            val show = vm.shows.first { it.name == "Island Show 6" }
+            val episodes = vm.show!!.episodes
+            assertEquals(listOf(9001, 9002, 9003), episodes.map { it.id })
+
+            // An episode plays from the series address, with its own file type.
+            click("2. First Vote")
+            val playing = vm.screen as com.example.firetvmovies.Screen.Player
+            assertEquals("http://${server.hostName}:${server.port}/series/me/secret/9002.mp4", playing.url)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("1. Arrival")
+
+            // Stopping part-way bookmarks the episode; finishing it moves the bookmark to the next one.
+            scenario.onActivity { vm.saveEpisodePosition(show, episodes[0], 600_000, 2_520_000) }
+            waitFor("Resume S1 E1")
+            waitFor("00:42:00  •  resume 10:00")
+            scenario.onActivity { vm.saveEpisodePosition(show, episodes[1], 2_500_000, 2_520_000) }
+            waitFor("Resume S2 E1")
+            assertTrue(9002 in vm.watchedEpisodes)
+            scenario.onActivity { vm.episodeEnded(show, episodes[0]) }
+            assertEquals(9002, (vm.screen as com.example.firetvmovies.Screen.Player).episode?.id)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            // After the last episode there is nothing left to continue.
+            scenario.onActivity { vm.saveEpisodePosition(show, episodes[2], 2_500_000, 2_520_000) }
+            waitFor("Play S1 E1")
+
+            // Back out: the show is a favourite, and search finds shows beside movies.
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("6 shows")
+            assertEquals(listOf("Island Show 6"), vm.favoriteShows().map { it.name })
+            click("Search")
+            compose.onNode(hasSetTextAction()).performTextInput("island show 3")
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+            waitFor("Island Show 3")
+            assertEquals(listOf("Island Show 3"), vm.searchResults.map { it.name })
+            assertTrue(vm.searchResults.single().isSeries)
+
+            // The bookmark and the favourite are kept on the device.
+            val saved = context.getSharedPreferences("library_device", Context.MODE_PRIVATE)
+            assertEquals("6", saved.getString("show_favorites", null))
+            assertEquals("9002,9003", saved.getString("watched_episodes", null))
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.viewModel(): com.example.firetvmovies.AppViewModel {
+        lateinit var vm: com.example.firetvmovies.AppViewModel
+        onActivity { vm = androidx.lifecycle.ViewModelProvider(it)[com.example.firetvmovies.AppViewModel::class.java] }
+        return vm
     }
 
     @Test

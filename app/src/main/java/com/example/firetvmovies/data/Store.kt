@@ -58,6 +58,18 @@ class Accounts(context: Context) {
 }
 
 /** Favourites, watch progress and watched marks for one playlist. */
+/** Where the viewer is in a show: the episode to carry on with, and how far into it. */
+data class ShowProgress(
+    val episodeId: Int,
+    val season: Int,
+    val number: Int,
+    val position: Long,
+    val duration: Long,
+    val updatedAt: Long,
+) {
+    val fraction: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+}
+
 class Library(context: Context, playlistId: String) {
     private val prefs = context.getSharedPreferences("library_$playlistId", Context.MODE_PRIVATE)
 
@@ -85,6 +97,30 @@ class Library(context: Context, playlistId: String) {
         e.apply()
     }
 
+    fun showFavorites(): Set<Int> = ids("show_favorites")
+    fun saveShowFavorites(ids: Set<Int>) = saveIds("show_favorites", ids)
+
+    fun watchedEpisodes(): Set<Int> = ids("watched_episodes")
+    fun saveWatchedEpisodes(ids: Set<Int>) = saveIds("watched_episodes", ids)
+
+    fun showProgress(): Map<Int, ShowProgress> {
+        val out = HashMap<Int, ShowProgress>()
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith("sp_") || value !is String) continue
+            val id = key.removePrefix("sp_").toIntOrNull() ?: continue
+            val n = value.split(',').mapNotNull { it.toLongOrNull() }
+            if (n.size == 6) out[id] = ShowProgress(n[0].toInt(), n[1].toInt(), n[2].toInt(), n[3], n[4], n[5])
+        }
+        return out
+    }
+
+    fun saveShowProgress(showId: Int, p: ShowProgress?) {
+        val e = prefs.edit()
+        if (p == null) e.remove("sp_$showId")
+        else e.putString("sp_$showId", "${p.episodeId},${p.season},${p.number},${p.position},${p.duration},${p.updatedAt}")
+        e.apply()
+    }
+
     private fun ids(key: String): Set<Int> =
         prefs.getString(key, "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
 
@@ -92,10 +128,10 @@ class Library(context: Context, playlistId: String) {
 }
 
 /** The last downloaded catalogue for one playlist, kept on disk so the app opens instantly. */
-class CatalogCache(context: Context, playlistId: String) {
+class CatalogCache(context: Context, playlistId: String, prefix: String = "") {
     private val safeId = playlistId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-    private val movieFile = File(context.filesDir, "catalog_$safeId.json")
-    private val categoryFile = File(context.filesDir, "categories_$safeId.tsv")
+    private val movieFile = File(context.filesDir, "${prefix}catalog_$safeId.json")
+    private val categoryFile = File(context.filesDir, "${prefix}categories_$safeId.tsv")
 
     fun savedAt(): Long = if (movieFile.exists() && categoryFile.exists()) movieFile.lastModified() else 0L
 

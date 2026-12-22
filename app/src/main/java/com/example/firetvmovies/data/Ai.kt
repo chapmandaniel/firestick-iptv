@@ -124,7 +124,7 @@ object AiClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private const val INSTRUCTIONS =
-        "You report how a film was received. Reply with one JSON object and nothing else, with these keys: " +
+        "You report how a film or TV series was received. Reply with one JSON object and nothing else, with these keys: " +
             "\"imdb\" (the IMDb rating, like \"7.8/10\"), \"rottenTomatoes\" (the Tomatometer, like \"92%\"), " +
             "\"audience\" (the Rotten Tomatoes audience score, like \"88%\"), \"metacritic\" (like \"74/100\"), " +
             "\"consensus\" (two or three plain sentences on what critics and audiences agreed on, with no spoilers). " +
@@ -132,7 +132,7 @@ object AiClient {
             "no reviews (never \"0%\" for that). Never guess a score. Do not repeat the scores in \"consensus\". " +
             "If you cannot identify the film, set every score to null and say so in \"consensus\"."
 
-    fun requestBody(model: String, webSearch: Boolean, title: String, year: String?): String = buildJsonObject {
+    fun requestBody(model: String, webSearch: Boolean, title: String, year: String?, series: Boolean = false): String = buildJsonObject {
         put("model", model)
         put("temperature", 0.2)
         // Room for the model's own reasoning as well as the answer; 700 cut some answers short.
@@ -141,7 +141,7 @@ object AiClient {
             add(buildJsonObject { put("role", "system"); put("content", INSTRUCTIONS) })
             add(buildJsonObject {
                 put("role", "user")
-                put("content", "Film: $title" + (if (year != null) " ($year)" else ""))
+                put("content", (if (series) "TV series: " else "Film: ") + title + (if (year != null) " ($year)" else ""))
             })
         })
         if (webSearch) {
@@ -149,12 +149,12 @@ object AiClient {
         }
     }.toString()
 
-    suspend fun ask(key: String, model: String, webSearch: Boolean, title: String, year: String?): AiVerdict =
+    suspend fun ask(key: String, model: String, webSearch: Boolean, title: String, year: String?, series: Boolean = false): AiVerdict =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(endpoint)
                 .header("Authorization", "Bearer $key")
                 .header("X-Title", "MooseFlix")
-                .post(requestBody(model, webSearch, title, year).toRequestBody("application/json".toMediaType()))
+                .post(requestBody(model, webSearch, title, year, series).toRequestBody("application/json".toMediaType()))
                 .build()
             fun send(): AiVerdict {
                 val (code, body) = try {
