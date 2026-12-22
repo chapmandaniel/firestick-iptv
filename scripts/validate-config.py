@@ -195,7 +195,7 @@ def check_config():
         err("ai: must be an object")
     else:
         if "model" in ai and (not isinstance(ai["model"], str) or "/" not in ai["model"]):
-            err("ai.model: must be an OpenRouter model name such as \"anthropic/claude-sonnet-4.5\"")
+            err("ai.model: must be an OpenRouter model name such as \"anthropic/claude-sonnet-5.6\"")
         if "webSearch" in ai and not isinstance(ai["webSearch"], bool):
             err("ai.webSearch: must be true or false, without quotes")
         for key in ai:

@@ -39,7 +39,7 @@ data class AppConfig(
     /** Which copy stands for the film: name patterns matched against its title and category, best first. */
     val preferVersions: List<String> = emptyList(),
     /** The OpenRouter model the Ask AI button uses, and whether it may search the web for scores. */
-    val aiModel: String = "anthropic/claude-sonnet-4.5",
+    val aiModel: String = "anthropic/claude-sonnet-5.6",
     val aiWebSearch: Boolean = true,
 )
 

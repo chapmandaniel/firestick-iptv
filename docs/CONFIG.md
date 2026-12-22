@@ -250,13 +250,23 @@ is public. Each press is billed to that key's OpenRouter account.
 
 ```json
 "ai": {
-  "model": "anthropic/claude-sonnet-4.5",
+  "model": "anthropic/claude-sonnet-5.6",
   "webSearch": true
 }
 ```
 
 - `model`: any model name from openrouter.ai/models. Leave the section out to
   use the app's default.
+  Tested in December 2026 with web search on, three to four films each
+  (ten for Sonnet):
+
+  | Model | Typical cost per press | Time | Notes |
+  |---|---|---|---|
+  | `anthropic/claude-sonnet-5.6` | 4–13 cents | 4–9 s | Cleanest answers; all ten test films came back right |
+  | `anthropic/claude-haiku-5.5` | 2–4 cents | 5–7 s | Good; wordier consensus |
+  | `openai/gpt-5.6-luna` | 1–4 cents | 3–12 s | Good; once reported "0%" for a film with no reviews |
+  | `google/gemini-3.8-flash` | about 1 cent | 3–9 s | Cheapest; one request in ten failed and was retried |
+
 - `webSearch`: `true` lets the model search the web, so scores are looked up
   rather than recalled; it is slower and costs a little more per press.
   `false` answers from the model's memory, which is often wrong or out of date

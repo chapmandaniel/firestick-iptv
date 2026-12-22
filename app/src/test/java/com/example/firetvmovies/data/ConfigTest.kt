@@ -347,6 +347,13 @@ class ConfigTest {
         assertTrue("credit" in failure(402, "{}"))
         assertTrue("not a valid model" in failure(400, """{"error":{"message":"some/model is not a valid model ID"}}"""))
         assertTrue("empty" in failure(200, """{"choices":[]}"""))
+        // Seen from real models: no content at all, and an answer that stops mid-JSON.
+        assertTrue("empty" in failure(200, """{"choices":[{"finish_reason":"length","message":{"content":null}}]}"""))
+        assertTrue("cut off" in failure(200, """{"choices":[{"finish_reason":"length","message":{"content":"```json\n{\n  \"imdb\": \"8.3/10\",\n  \"rottenTom"}}]}"""))
+        // Also seen: the answer wrapped in a code fence, which is fine.
+        val fenced = AiClient.parseResponse(200, """{"choices":[{"message":{"content":"```json\n{\"imdb\": \"6.6/10\", \"rottenTomatoes\": null, \"consensus\": \"Light fare.\"}\n```"}}]}""", "m/x")
+        assertEquals("6.6/10", fenced.imdb)
+        assertEquals("Light fare.", fenced.consensus)
     }
 
     @Test

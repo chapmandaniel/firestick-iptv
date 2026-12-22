@@ -35,7 +35,10 @@ data class AiVerdict(
         )
 }
 
-class AiException(message: String) : Exception(message)
+open class AiException(message: String) : Exception(message)
+
+/** The service replied, but with nothing usable; asking again is worthwhile. */
+class IncompleteAnswer(message: String) : AiException(message)
 
 /** The OpenRouter key. It is typed on the TV and kept only on the device, never in the config. */
 class AiKeyStore(context: Context) {
@@ -125,13 +128,15 @@ object AiClient {
             "\"imdb\" (the IMDb rating, like \"7.8/10\"), \"rottenTomatoes\" (the Tomatometer, like \"92%\"), " +
             "\"audience\" (the Rotten Tomatoes audience score, like \"88%\"), \"metacritic\" (like \"74/100\"), " +
             "\"consensus\" (two or three plain sentences on what critics and audiences agreed on, with no spoilers). " +
-            "Use null for any score you cannot establish. Never guess a score. " +
+            "Use null for any score you cannot establish, and for a Rotten Tomatoes score when the site lists " +
+            "no reviews (never \"0%\" for that). Never guess a score. Do not repeat the scores in \"consensus\". " +
             "If you cannot identify the film, set every score to null and say so in \"consensus\"."
 
     fun requestBody(model: String, webSearch: Boolean, title: String, year: String?): String = buildJsonObject {
         put("model", model)
         put("temperature", 0.2)
-        put("max_tokens", 700)
+        // Room for the model's own reasoning as well as the answer; 700 cut some answers short.
+        put("max_tokens", 2000)
         put("messages", buildJsonArray {
             add(buildJsonObject { put("role", "system"); put("content", INSTRUCTIONS) })
             add(buildJsonObject {
@@ -140,7 +145,7 @@ object AiClient {
             })
         })
         if (webSearch) {
-            put("plugins", buildJsonArray { add(buildJsonObject { put("id", "web"); put("max_results", 5) }) })
+            put("plugins", buildJsonArray { add(buildJsonObject { put("id", "web") }) })
         }
     }.toString()
 
@@ -151,12 +156,24 @@ object AiClient {
                 .header("X-Title", "MooseFlix")
                 .post(requestBody(model, webSearch, title, year).toRequestBody("application/json".toMediaType()))
                 .build()
-            val (code, body) = try {
-                http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
-            } catch (e: IOException) {
-                throw AiException("Couldn't reach the AI service (${e.message ?: "network error"})")
+            fun send(): AiVerdict {
+                val (code, body) = try {
+                    http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+                } catch (e: IOException) {
+                    throw AiException("Couldn't reach the AI service (${e.message ?: "network error"})")
+                }
+                return parseResponse(code, body, model)
             }
-            parseResponse(code, body, model)
+            // Models now and then return nothing or stop mid-answer; a second try usually works.
+            try {
+                send()
+            } catch (e: IncompleteAnswer) {
+                try {
+                    send()
+                } catch (again: IncompleteAnswer) {
+                    throw AiException(again.message ?: "The AI didn't finish its answer. Try again.")
+                }
+            }
         }
 
     /** Turns OpenRouter's reply into a verdict, or an error that says what to fix. */
@@ -169,10 +186,16 @@ object AiClient {
         if (code !in 200..299 || error != null) {
             throw AiException("The AI service said: ${error ?: "error $code"} (model \"$model\")")
         }
-        val content = ((root?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject)
-            ?.let { it["message"] as? JsonObject }?.text("content")
-            ?: throw AiException("The AI service sent an empty answer")
-        return parseVerdict(content)
+        val choice = (root?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject
+        val content = choice?.let { it["message"] as? JsonObject }?.text("content")
+            ?: throw IncompleteAnswer("The AI sent an empty answer. Try again.")
+        val verdict = parseVerdict(content)
+        // An answer that begins as JSON but doesn't parse was cut off; its fragment is not worth showing.
+        val looksLikeJson = content.trimStart().let { it.startsWith("{") || it.startsWith("```") }
+        if (verdict.scores.isEmpty() && looksLikeJson && verdict.consensus == content.trim().take(900)) {
+            throw IncompleteAnswer("The AI's answer was cut off. Try again.")
+        }
+        return verdict
     }
 
     /** Reads the model's answer. If it didn't keep to JSON, its words are shown as the consensus. */
