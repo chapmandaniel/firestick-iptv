@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -168,7 +169,7 @@ class AppFlowTest {
 
             // Home: config applied (title, hidden/renamed/pinned categories, cleaned titles).
             waitFor("Recently Added")
-            waitFor("Test Flix")
+            compose.onNodeWithContentDescription("Test Flix").assertIsDisplayed() // the logo carries the app's name
             menu("Home").assertIsFocused()
             compose.onAllNodesWithText("Adult Stuff").assertCountEquals(0)
             compose.onAllNodesWithText("Comedy").assertCountEquals(0)

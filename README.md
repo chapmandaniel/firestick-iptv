@@ -1,4 +1,4 @@
-# My Movies — a Fire TV client for Xtream Codes accounts
+# MooseFlix — a Fire TV client for Xtream Codes accounts
 
 A movie browser for Xtream Codes accounts, built for Fire OS 6 and newer
 (Android-based Fire TV devices) and driven entirely by the remote.
@@ -41,7 +41,7 @@ adb connect FIRESTICK_IP:5555
 adb install -r my-movies-debug.apk
 ```
 
-The app appears under Your Apps & Channels as "My Movies".
+The app appears under Your Apps & Channels as "MooseFlix".
 
 ## Tests
 

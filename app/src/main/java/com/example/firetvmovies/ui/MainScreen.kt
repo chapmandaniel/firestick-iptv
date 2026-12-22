@@ -113,12 +113,11 @@ fun MainScreen(vm: AppViewModel) {
 @Composable
 private fun Sidebar(vm: AppViewModel, selectedItem: FocusRequester) {
     Column(Modifier.width(240.dp).fillMaxHeight().background(Panel).padding(top = 24.dp)) {
-        Text(
-            vm.config.appTitle,
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 24.dp),
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(com.example.firetvmovies.R.drawable.logo),
+            contentDescription = vm.config.appTitle,
+            alignment = Alignment.CenterStart,
+            modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(36.dp),
         )
         vm.active?.let {
             Text(
