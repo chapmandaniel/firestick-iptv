@@ -38,6 +38,15 @@ Rules that always apply to `config/`:
   after Settings → Reload config now. GitHub can take up to about five minutes
   to serve a new version of a file.
 
+## Playlists a job maintains
+
+The playlists named in `config/auto-lists.json` ("In Theatres", "New on
+Netflix" and so on) are rewritten daily by `.github/workflows/auto-lists.yml`
+from TMDB. Do not edit their files in `config/lists/` by hand; change
+`config/auto-lists.json` instead (see docs/CONFIG.md). The job's TMDB key is a
+repository secret and never belongs in a file. Sessions here have no key, so
+they cannot run the job; the owner runs it from the repository's Actions tab.
+
 ## Changing the app itself
 
 Anything under `app/`, the build files, or `scripts/` is a code change: work on

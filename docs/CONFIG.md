@@ -84,6 +84,48 @@ Only movies your provider actually has can appear, and movies hidden by the
 category or title rules stay hidden. To add a playlist: create the file in
 `config/lists/`, add its name to `"playlists"`, commit, and restart the app.
 
+## Playlists that update themselves
+
+Some playlists follow the outside world: what is in cinemas, what a streaming
+service added recently. `config/auto-lists.json` names them, and a job on
+GitHub rewrites their files in `config/lists/` once a day from TMDB
+(themoviedb.org). The app reads them like any other playlist, so no app update
+is involved. As always, only the films your provider carries appear.
+
+```json
+{
+  "regions": ["US", "CA"],
+  "language": "en",
+  "lists": [
+    { "id": "in-theatres", "name": "In Theatres", "type": "theatres", "days": 60, "limit": 60 },
+    { "id": "new-on-netflix", "name": "New on Netflix", "type": "streaming",
+      "providers": ["Netflix"], "months": 18, "limit": 80 }
+  ]
+}
+```
+
+- `regions`: the countries whose cinemas and streaming catalogues count.
+- `language`: only films originally made in this language (`en` = English).
+- `type: "theatres"`: films that opened in cinemas in the last `days` days,
+  most popular first.
+- `type: "streaming"`: films released in the last `months` months that the
+  service includes with its subscription, newest first. `providers` is the
+  service's name as TMDB writes it ("Netflix", "Amazon Prime Video",
+  "Disney Plus", "Max", "Apple TV+", "Crave"); give alternatives if unsure.
+- `limit`: the most films to list.
+
+The first time a playlist is written it is added to `playlists` and to the home
+screen. After that you can move or remove its home row and the job leaves your
+choice alone. To stop a playlist, delete its entry here, its file in
+`config/lists/`, and its name from `config/app.json`.
+
+**Don't edit these playlist files by hand**: the next run overwrites them.
+
+The job needs a free TMDB API key, stored as a repository secret named
+`TMDB_API_KEY` (GitHub → the repository → Settings → Secrets and variables →
+Actions). It must never be written into a file here. To run the job straight
+away: Actions → "Update automatic playlists" → Run workflow.
+
 ## Accounts
 
 Each account is an Xtream Codes login. The app asks for the password the first

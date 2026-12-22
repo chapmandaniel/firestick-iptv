@@ -1,0 +1,13 @@
+{
+  "regions": ["US", "CA"],
+  "language": "en",
+  "lists": [
+    { "id": "in-theatres", "name": "In Theatres", "type": "theatres", "days": 60, "limit": 60 },
+    { "id": "new-on-netflix", "name": "New on Netflix", "type": "streaming",
+      "providers": ["Netflix"], "months": 18, "limit": 80 },
+    { "id": "new-on-prime-video", "name": "New on Prime Video", "type": "streaming",
+      "providers": ["Amazon Prime Video"], "months": 18, "limit": 80 },
+    { "id": "new-on-disney-plus", "name": "New on Disney+", "type": "streaming",
+      "providers": ["Disney Plus", "Disney+"], "months": 18, "limit": 80 }
+  ]
+}

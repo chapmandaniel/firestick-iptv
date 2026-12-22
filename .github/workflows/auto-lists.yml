@@ -1,0 +1,54 @@
+name: Update automatic playlists
+
+# Refreshes "In Theatres" and the streaming playlists from TMDB once a day.
+# Needs a repository secret named TMDB_API_KEY (Settings → Secrets and variables → Actions).
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-lists
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check the key is set
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -z "$TMDB_API_KEY" ]; then
+            echo "::error::Add a repository secret named TMDB_API_KEY first."
+            exit 1
+          fi
+      - name: Rebuild the playlists
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python3 scripts/update-auto-lists.py
+      - name: Check the result
+        id: check
+        if: always()
+        run: python3 scripts/validate-config.py
+      # Playlists that did update are still published when another one failed.
+      - name: Publish
+        if: always() && steps.check.outcome == 'success'
+        run: |
+          git add config
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update automatic playlists"
+          git pull --rebase origin main
+          git push origin HEAD:main

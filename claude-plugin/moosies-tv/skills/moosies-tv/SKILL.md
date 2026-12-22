@@ -119,3 +119,13 @@ Write for a phone screen:
   playlist shows its movie count. A playlist only shows the films the provider
   actually carries.
 - No JSON unless asked.
+
+## Playlists that update themselves
+
+Playlists named in `config/auto-lists.json` (such as "In Theatres" and "New on
+Netflix") are rewritten every day by a job on GitHub. Never edit their files in
+`config/lists/`: the change would be overwritten. To add, remove or adjust one
+(another streaming service, more films, a different country), edit
+`config/auto-lists.json` as `docs/CONFIG.md` describes. A new one appears after
+the job's next daily run, or when the owner runs it from the repository's
+Actions tab.

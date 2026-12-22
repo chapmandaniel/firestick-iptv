@@ -66,3 +66,9 @@ make the edit, check it with `scripts/validate-config.py` and publish it.
 Settings → App shows when a newer build is published and installs it with one
 button. The first time, the Fire TV asks you to allow installs from this app
 (Settings → My Fire TV → Developer options → Install unknown apps).
+
+## Automatic playlists
+
+"In Theatres" and the "New on …" playlists are refreshed daily from TMDB by a
+GitHub Action; see docs/CONFIG.md. This product uses the TMDB API but is not
+endorsed or certified by TMDB.
