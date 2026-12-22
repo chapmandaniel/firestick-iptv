@@ -265,7 +265,10 @@ is public. Each press is billed to that key's OpenRouter account.
   | `anthropic/claude-sonnet-5.6` | 4–13 cents | 4–9 s | Cleanest answers; all ten test films came back right |
   | `anthropic/claude-haiku-5.5` | 2–4 cents | 5–7 s | Good; wordier consensus |
   | `openai/gpt-5.6-luna` | 1–4 cents | 3–12 s | Good; once reported "0%" for a film with no reviews |
-  | `google/gemini-3.8-flash` | about 1 cent | 3–9 s | Cheapest; one request in ten failed and was retried |
+  | `openai/gpt-6-luna` | 2 cents | 6–19 s | Complete scores; slow on new releases |
+  | `google/gemini-3.5-flash-lite` | under 1 cent | 1.5 s | Fastest; 42 of 42 answered. Often lacks Metacritic, and sometimes Rotten Tomatoes, for films still in cinemas |
+  | `google/gemini-3.8-flash` | about 1 cent | 3–9 s | Unreliable: about a third of requests failed |
+  | `openai/gpt-6.1-terra` | 4 cents | 40–150 s | Correct but far too slow |
 
 - `webSearch`: `true` lets the model search the web, so scores are looked up
   rather than recalled; it is slower and costs a little more per press.

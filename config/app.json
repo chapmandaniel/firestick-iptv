@@ -24,7 +24,7 @@
     "sort": "provider"
   },
 
-  "ai": { "model": "anthropic/claude-sonnet-5.6", "webSearch": true },
+  "ai": { "model": "google/gemini-3.5-flash-lite", "webSearch": true },
 
   "titleCleanup": ["\\[4K\\]", "^EN\\s*-\\s*", "^\\s*\\d+\\s+-\\s+", "\\(\\d{4}\\)$"]
 }
