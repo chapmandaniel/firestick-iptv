@@ -312,4 +312,18 @@ class ConfigTest {
         assertTrue(runCatching { Updater.parse("not json", base) }.exceptionOrNull() is UpdateException)
         assertTrue(runCatching { Updater.parse("{}", base) }.exceptionOrNull() is UpdateException)
     }
+
+    @Test
+    fun `a catalogue number in front of a title is not part of the film's name`() {
+        val keys = VersionGroups.keys(listOf(
+            "22 - Heat (1995)", "Heat (1995)", "EN - 1048 - Heat (1995) [4K]", "VOD | 7 - Heat 1995",
+            "3-Iron (2004)", "Iron (2004)", "1917 (2019)", "2001: A Space Odyssey (1968)", "A Space Odyssey (1968)",
+        ))
+        assertEquals(1, keys.subList(0, 4).toSet().size)
+        assertEquals(5, keys.subList(4, 9).toSet().size)
+        val list = TitleMatcher(listOf("Heat (1995)", "Seven (1995)"))
+        assertTrue(list.matches("22 - Heat (1995)"))
+        assertTrue(list.matches("EN - 310 - Seven (1995)"))
+        assertEquals(false, list.matches("22 - Dead Heat (1988)"))
+    }
 }

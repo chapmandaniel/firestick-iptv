@@ -261,8 +261,8 @@ class TitleMatcher(entries: List<String>) {
         private val notWordOrStar = Regex("[^\\p{L}\\p{N}*]+")
         private val yearInBrackets = Regex("\\(((?:19|20)\\d{2})\\)")
         private val bracketed = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
-        // "EN - ", "4K | ", and both in a row.
-        private val languagePrefix = Regex("^\\s*(?:(?:[A-Z]{2,3}|[48]K|3D)\\s*[-|:•]\\s*)+")
+        // "EN - ", "4K | ", a catalogue number such as "22 - ", and any of them in a row.
+        private val languagePrefix = Regex("^\\s*(?:(?:[A-Z]{2,3}|[48]K|3D)\\s*[-|:•]\\s*|\\d+\\s+-\\s+)+")
         private val leadingArticle = Regex("^(the|a|an) ")
         private val tags = setOf(
             "4k", "8k", "uhd", "fhd", "hd", "sd", "hdr", "hevc", "h264", "h265", "x264", "x265",
