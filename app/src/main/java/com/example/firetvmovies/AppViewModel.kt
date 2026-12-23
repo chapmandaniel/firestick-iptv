@@ -355,6 +355,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun pageFor(movie: Movie): Screen = if (movie.isSeries) Screen.Show(movie) else Screen.Details(movie)
 
+    // ---------- Repeat ----------
+
+    /** When on, a movie starts again each time it ends. Stays on until turned off or the app closes. */
+    var repeat by mutableStateOf(false)
+        private set
+
+    fun toggleRepeat() {
+        repeat = !repeat
+    }
+
     // ---------- Trailer ----------
 
     var trailerError by mutableStateOf<String?>(null)
@@ -1107,6 +1117,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             watched = watched + movie.streamId
             ids.forEach { clearProgress(it) }
         }
+        library?.saveWatched(watched)
+    }
+
+    fun markWatched(movie: Movie) {
+        if (movie.streamId in watched) return
+        watched = watched + movie.streamId
         library?.saveWatched(watched)
     }
 

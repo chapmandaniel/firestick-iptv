@@ -97,6 +97,7 @@ fun DetailsScreen(vm: AppViewModel, movie: Movie) {
                     OutlinedButton(onClick = { vm.play(main, fromStart = true) }) { Text("Start over") }
                 }
                 OutlinedButton(onClick = { vm.watchTrailer(movie) }) { Text("Trailer") }
+                OutlinedButton(onClick = { vm.toggleRepeat() }) { Text(if (vm.repeat) "Repeat: On" else "Repeat: Off") }
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

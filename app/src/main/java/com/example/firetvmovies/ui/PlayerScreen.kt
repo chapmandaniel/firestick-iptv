@@ -36,6 +36,8 @@ fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String, startAt: Long, epi
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url), startAt)
+            // A movie set to repeat starts again by itself; episodes move on to the next one instead.
+            if (episode == null && vm.repeat) repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = true
             prepare()
         }
@@ -52,6 +54,11 @@ fun PlayerScreen(vm: AppViewModel, movie: Movie, url: String, startAt: Long, epi
         val ended = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && episode != null) vm.episodeEnded(movie, episode)
+            }
+
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                // Looping back to the start means the movie was watched to the end.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && episode == null) vm.markWatched(movie)
             }
         }
         player.addListener(ended)

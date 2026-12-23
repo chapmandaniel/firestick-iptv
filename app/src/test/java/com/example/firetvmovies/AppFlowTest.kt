@@ -298,6 +298,12 @@ class AppFlowTest {
             pause()
             compose.onRoot().captureRoboImage("build/screens/6c-versions.png")
 
+            // Repeat is a switch on the movie's page.
+            click("Repeat: Off")
+            compose.onNodeWithText("Repeat: On").assertIsDisplayed()
+            click("Repeat: On")
+            compose.onNodeWithText("Repeat: Off").assertIsDisplayed()
+
             // Trailer: plays inside the app, and Back returns to the film's page.
             click("Trailer")
             compose.onNodeWithTag("trailer").assertIsDisplayed()
