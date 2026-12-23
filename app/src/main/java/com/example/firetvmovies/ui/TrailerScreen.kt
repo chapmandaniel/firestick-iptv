@@ -50,6 +50,14 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
     val keys = remember { FocusRequester() }
     val fallback = remember { FocusRequester() }
 
+    var playing by remember { mutableStateOf(false) }
+    var lastStep by remember { mutableStateOf("nothing loaded") }
+    // A trailer that hasn't started after a while isn't going to: say how far it got.
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(15_000)
+        if (!playing && problem == null) problem = "The trailer didn't start inside the app (got as far as: $lastStep)."
+    }
+
     LaunchedEffect(problem) { runCatching { (if (problem == null) keys else fallback).requestFocus() } }
     DisposableEffect(Unit) {
         onDispose {
@@ -88,6 +96,25 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     webChromeClient = WebChromeClient()
+                    // YouTube's player sits in a frame from another site and needs its cookies and storage.
+                    android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    settings.databaseEnabled = true
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
+                    // Fire TV's own browser label makes YouTube serve its TV page, which shows nothing here.
+                    settings.userAgentString = "Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 " +
+                        "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onReceivedError(
+                            view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError,
+                        ) {
+                            if (request.url.host?.contains("youtube") == true && !playing) {
+                                lastStep = "couldn't reach ${request.url.host} (${error.description})"
+                            }
+                        }
+                    }
                     // The remote is handled above; the page itself never takes focus.
                     isFocusable = false
                     isFocusableInTouchMode = false
@@ -96,6 +123,16 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
                         @JavascriptInterface
                         fun error(code: Int) {
                             post { problem = "YouTube won't play this trailer inside the app (error $code)." }
+                        }
+
+                        @JavascriptInterface
+                        fun step(what: String) {
+                            post { lastStep = what }
+                        }
+
+                        @JavascriptInterface
+                        fun playing() {
+                            post { playing = true }
                         }
 
                         @JavascriptInterface

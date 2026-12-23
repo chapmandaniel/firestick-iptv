@@ -101,23 +101,31 @@ object Trailers {
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html,body,#p{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head>
         <body><div id="p"></div>
-        <script src="https://www.youtube.com/iframe_api"></script>
         <script>
+          window.onerror = function (m) { App.step('script error: ' + m); };
           var player;
           function onYouTubeIframeAPIReady() {
             player = new YT.Player('p', {
               width: '100%', height: '100%', videoId: '$id',
               playerVars: {autoplay: 1, controls: 1, rel: 0, playsinline: 1, fs: 0, iv_load_policy: 3, origin: '$EMBED_ORIGIN'},
               events: {
-                onReady: function (e) { e.target.playVideo(); },
+                onReady: function (e) { App.step('player ready'); e.target.playVideo(); },
                 onError: function (e) { App.error(e.data); },
-                onStateChange: function (e) { if (e.data === 0) App.ended(); }
+                onStateChange: function (e) {
+                  App.step('player state ' + e.data);
+                  if (e.data === 1) App.playing();
+                  if (e.data === 0) App.ended();
+                }
               }
             });
+            App.step('player created');
           }
           function toggle() { if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); }
           function skip(s) { player.seekTo(Math.max(0, player.getCurrentTime() + s), true); }
-        </script></body></html>
+          App.step('page loaded');
+        </script>
+        <script src="https://www.youtube.com/iframe_api" onerror="App.step('YouTube player script failed to load')"></script>
+        </body></html>
     """.trimIndent()
 
     /** The trailer itself when its id is known, otherwise a YouTube search that should find it. */
