@@ -304,12 +304,11 @@ class AppFlowTest {
             click("Repeat: On")
             compose.onNodeWithText("Repeat: Off").assertIsDisplayed()
 
-            // Trailer: plays inside the app, and Back returns to the film's page.
+            // Trailer: the provider's YouTube link is handed to the Fire TV's YouTube app.
             click("Trailer")
-            compose.onNodeWithTag("trailer").assertIsDisplayed()
-            assertEquals(null, org.robolectric.Shadows.shadowOf(context as android.app.Application).nextStartedActivity)
-            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
-            waitFor("2 versions")
+            val opened = org.robolectric.Shadows.shadowOf(context as android.app.Application).nextStartedActivity
+            assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", opened.dataString)
+            assertEquals("com.amazon.firetv.youtube", opened.`package`)
 
             // Ask AI: without a key it says where to add one; with one it shows scores and the consensus.
             click("Ask AI")

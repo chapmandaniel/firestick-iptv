@@ -394,19 +394,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /**
-     * Plays the film's trailer inside the app when the provider says which video it is. Without
-     * that, the YouTube app is opened on a search for it.
+     * Opens the trailer in the device's YouTube app, which plays it reliably. Only a device with
+     * nothing that can open YouTube falls back to the player built into this app.
      */
     fun watchTrailer(movie: Movie) {
-        val id = trailerOf(movie)
-        if (id != null) {
-            trailerError = null
-            screen = Screen.Trailer(movie, id)
-        } else openTrailerInYouTube(movie)
+        if (openTrailerInYouTube(movie)) return
+        val id = trailerOf(movie) ?: return
+        trailerError = null
+        screen = Screen.Trailer(movie, id)
     }
 
     /** Opens the film's trailer in the device's YouTube app, or failing that in whatever opens web links. */
-    fun openTrailerInYouTube(movie: Movie) {
+    fun openTrailerInYouTube(movie: Movie): Boolean {
         val uri = android.net.Uri.parse(Trailers.url(trailerOf(movie), movie.name, yearOf(movie)))
         val app = getApplication<Application>()
         // Fire TV's YouTube app first, then Android TV's and the phone one, then anything that takes the link.
@@ -418,7 +417,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
                 trailerError = null
-                return
+                return true
             } catch (e: android.content.ActivityNotFoundException) {
                 // Try the next one.
             } catch (e: SecurityException) {
@@ -426,6 +425,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         trailerError = "No app on this device can open YouTube. Install the YouTube app to watch trailers."
+        return false
     }
 
     // ---------- App updates ----------
