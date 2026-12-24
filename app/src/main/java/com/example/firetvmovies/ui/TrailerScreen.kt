@@ -51,11 +51,12 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
     val fallback = remember { FocusRequester() }
 
     var playing by remember { mutableStateOf(false) }
+    var engine by remember { mutableStateOf("") }
     var lastStep by remember { mutableStateOf("nothing loaded") }
     // A trailer that hasn't started after a while isn't going to: say how far it got.
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(15_000)
-        if (!playing && problem == null) problem = "The trailer didn't start inside the app (got as far as: $lastStep)."
+        if (!playing && problem == null) problem = "The trailer didn't start inside the app (got as far as: $lastStep; $engine)."
     }
 
     LaunchedEffect(problem) { runCatching { (if (problem == null) keys else fallback).requestFocus() } }
@@ -102,10 +103,12 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
                     settings.databaseEnabled = true
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
-                    // Fire TV's own browser label makes YouTube serve its TV page, which shows nothing here.
+                    // Present as a phone browser, but with this device's real browser engine version: Fire TV's
+                    // own label gets YouTube's TV page, and a made-up version gets code the engine can't run.
+                    val version = Regex("Chrome/([0-9.]+)").find(settings.userAgentString.orEmpty())?.groupValues?.get(1)
+                    engine = "browser engine " + (version?.substringBefore('.') ?: "unknown")
                     settings.userAgentString = "Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 " +
-                        "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                        "(KHTML, like Gecko) Chrome/${version ?: "100.0.0.0"} Mobile Safari/537.36"
                     webViewClient = object : android.webkit.WebViewClient() {
                         override fun onReceivedError(
                             view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError,
@@ -146,6 +149,14 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
             },
             modifier = Modifier.fillMaxSize(),
         )
+        if (!playing && problem == null) {
+            // Until the picture appears, say what the player is doing; it helps to tell where it stops.
+            Text(
+                "Loading trailer… $lastStep  •  $engine",
+                color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.align(Alignment.BottomStart).padding(24.dp),
+            )
+        }
         problem?.let {
             Column(
                 Modifier.fillMaxSize().background(Color.Black).padding(48.dp),

@@ -385,6 +385,14 @@ class AppFlowTest {
             // A show's page lists its seasons and episodes.
             click("Reality")
             waitFor("6 shows")
+            // The header's sort buttons reorder the grid.
+            val vm0 = scenario.viewModel()
+            assertEquals((1..6).map { "Island Show $it" }, com.example.firetvmovies.GridSort.Default.apply(vm0.showsIn("Reality")).map { it.name })
+            assertEquals("Island Show 6", com.example.firetvmovies.GridSort.Rating.apply(vm0.showsIn("Reality")).first().name)
+            assertEquals("Island Show 6", com.example.firetvmovies.GridSort.Newest.apply(vm0.showsIn("Reality")).first().name)
+            click("Top rated")
+            assertEquals(com.example.firetvmovies.GridSort.Rating, vm0.gridSort)
+            click("Default")
             click("Island Show 6")
             waitFor("Ten strangers share one island.")
             waitFor("1. Arrival")

@@ -78,6 +78,19 @@ sealed interface Section {
     data object Settings : Section
 }
 
+/** The orders a grid of posters can be put in from its header. */
+enum class GridSort(val label: String) {
+    Default("Default"), Name("A–Z"), Newest("Newest"), Rating("Top rated");
+
+    fun apply(list: List<Movie>): List<Movie> = when (this) {
+        Default -> list
+        Name -> list.sortedBy { it.name.lowercase() }
+        Newest -> list.sortedByDescending { it.added }
+        // Titles without a rating go last, in the order they had.
+        Rating -> list.sortedByDescending { it.rating?.toDoubleOrNull() ?: -1.0 }
+    }
+}
+
 data class HomeRow(val id: String, val title: String, val movies: List<Movie>)
 
 /** One of the provider's copies of a film, with what tells it apart from the others. */
@@ -354,6 +367,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (movie.isSeries) show?.trailer else details?.trailer?.takeIf { movie.streamId == detailsMovie?.streamId }
 
     private fun pageFor(movie: Movie): Screen = if (movie.isSeries) Screen.Show(movie) else Screen.Details(movie)
+
+    // ---------- Sorting ----------
+
+    /** The order chosen for poster grids; kept while the app is open. */
+    var gridSort by mutableStateOf(GridSort.Default)
+        private set
+
+    fun sortGrids(by: GridSort) {
+        gridSort = by
+    }
 
     // ---------- Repeat ----------
 

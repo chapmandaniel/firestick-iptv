@@ -235,10 +235,31 @@ private fun GridSection(
     noun: String = "movies",
 ) {
     Column(Modifier.fillMaxSize()) {
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (movies.isNotEmpty()) Text("${movies.size} $noun", style = MaterialTheme.typography.bodySmall, color = Dim)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (movies.isNotEmpty()) Text("${movies.size} $noun", style = MaterialTheme.typography.bodySmall, color = Dim)
+            }
+            if (movies.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 16.dp, end = 12.dp)) {
+                    for (sort in com.example.firetvmovies.GridSort.entries) {
+                        val padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        if (sort == vm.gridSort) {
+                            androidx.tv.material3.Button(onClick = { vm.sortGrids(sort) }, contentPadding = padding) {
+                                Text(sort.label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        } else {
+                            androidx.tv.material3.OutlinedButton(onClick = { vm.sortGrids(sort) }, contentPadding = padding) {
+                                Text(sort.label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
-        if (movies.isEmpty()) CatalogMessage(vm, empty) else MovieGrid(vm, rowId, movies, lastOpened)
+        val sorted = remember(movies, vm.gridSort) { vm.gridSort.apply(movies) }
+        if (movies.isEmpty()) CatalogMessage(vm, empty) else MovieGrid(vm, rowId, sorted, lastOpened)
     }
 }
 
