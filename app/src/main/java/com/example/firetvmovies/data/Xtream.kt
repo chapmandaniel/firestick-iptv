@@ -99,7 +99,8 @@ object Trailers {
     /** A bare page holding YouTube's embedded player, filling the screen and starting by itself. */
     fun embedPage(id: String): String = """
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>html,body,#p{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head>
+        <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+        #p{position:fixed;top:0;left:0;width:100vw;height:100vh;border:0;background:#000}</style></head>
         <body><div id="p"></div>
         <script>
           window.onerror = function (m) { App.step('script error: ' + m); };
@@ -113,13 +114,20 @@ object Trailers {
                 onError: function (e) { App.error(e.data); },
                 onStateChange: function (e) {
                   App.step('player state ' + e.data);
-                  if (e.data === 1) App.playing();
+                  if (e.data === 1) { App.playing(); if (startedMuted) { player.unMute(); player.setVolume(100); startedMuted = false; } }
                   if (e.data === 0) App.ended();
                 }
               }
             });
             App.step('player created');
           }
+          var startedMuted = false;
+          function describe() {
+            var f = document.getElementById('p');
+            return 'state ' + player.getPlayerState() + ', picture ' + (f ? f.offsetWidth + 'x' + f.offsetHeight : 'missing');
+          }
+          // Last resort when a start with sound is refused: start silent, then turn the sound on.
+          function startMuted() { App.step('trying a muted start (' + describe() + ')'); startedMuted = true; player.mute(); player.playVideo(); }
           function toggle() { if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); }
           function skip(s) { player.seekTo(Math.max(0, player.getCurrentTime() + s), true); }
           App.step('page loaded');

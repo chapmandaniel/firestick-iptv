@@ -54,6 +54,25 @@ fun TrailerScreen(vm: AppViewModel, movie: Movie, videoId: String) {
     var engine by remember { mutableStateOf("") }
     var lastStep by remember { mutableStateOf("nothing loaded") }
     // A trailer that hasn't started after a while isn't going to: say how far it got.
+    // Some devices refuse to start a video nobody pressed. First press the player the way a finger
+    // would, and if that isn't enough, start without sound and turn the sound on once it runs.
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(4_000)
+        val view = web
+        if (!playing && problem == null && view != null) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val x = view.width / 2f
+            val y = view.height / 2f
+            for ((offset, action) in listOf(0L to android.view.MotionEvent.ACTION_DOWN, 60L to android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(now, now + offset, action, x, y, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        kotlinx.coroutines.delay(3_000)
+        if (!playing && problem == null) web?.evaluateJavascript("try{startMuted()}catch(e){App.step('muted start failed: '+e)}", null)
+    }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(15_000)
         if (!playing && problem == null) problem = "The trailer didn't start inside the app (got as far as: $lastStep; $engine)."
